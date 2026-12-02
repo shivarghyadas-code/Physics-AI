@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Physics AI</title>
+<link rel="stylesheet" href="lib/katex.min.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <button class="icon" id="menuBtn" aria-label="Chats">
+      <svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+    </button>
+    <div class="brand">
+      <svg class="atom" viewBox="0 0 48 48" aria-hidden="true">
+        <ellipse cx="24" cy="24" rx="20" ry="8"/>
+        <ellipse cx="24" cy="24" rx="20" ry="8" transform="rotate(60 24 24)"/>
+        <ellipse cx="24" cy="24" rx="20" ry="8" transform="rotate(120 24 24)"/>
+        <circle cx="24" cy="24" r="3.5" class="nucleus"/>
+      </svg>
+      <div>
+        <div class="title">Physics AI</div>
+        <div class="sub" id="levelLabel">WBCHSE Board</div>
+      </div>
+    </div>
+    <button class="icon" id="newBtn" aria-label="New chat">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+    <button class="icon" id="setBtn" aria-label="Settings">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+  </header>
+
+  <main id="feed">
+    <section id="welcome">
+      <h1>Your private physics teacher</h1>
+      <p class="lead">Ask anything from Class 11–12 physics. Type it, say it, or snap a photo of the question.</p>
+      <div class="starters">
+        <button class="starter" data-mode="ask" data-q="Derive the lens maker's formula for a thin double convex lens, with a ray diagram.">
+          <b>Derive</b><span>Lens maker's formula, with diagram</span></button>
+        <button class="starter" data-mode="board" data-marks="3" data-q="State and explain Gauss's law in electrostatics.">
+          <b>Board answer</b><span>Gauss's law, written for 3 marks</span></button>
+        <button class="starter" data-mode="quiz" data-q="Quiz me on Wave Optics.">
+          <b>Quiz me</b><span>Wave Optics, one question at a time</span></button>
+        <button class="starter" data-mode="ask" data-q="Explain the photoelectric effect simply, then the exam points I must remember.">
+          <b>Explain</b><span>Photoelectric effect, in simple words</span></button>
+      </div>
+      <p class="hint">📷 Tap the camera to solve a question from your book, or pick <b>Check my work</b> and photograph your own solution.</p>
+    </section>
+    <div id="msgs"></div>
+  </main>
+
+  <footer id="composer">
+    <div id="modes" role="tablist">
+      <button class="mode on" data-mode="ask">Ask</button>
+      <button class="mode" data-mode="board">Board answer</button>
+      <button class="mode" data-mode="quiz">Quiz me</button>
+      <button class="mode" data-mode="check">Check my work</button>
+    </div>
+    <div id="marksRow" hidden>
+      <span>Marks:</span>
+      <button class="mk" data-m="1">1</button><button class="mk" data-m="2">2</button>
+      <button class="mk on" data-m="3">3</button><button class="mk" data-m="4">4</button>
+      <button class="mk" data-m="5">5</button>
+    </div>
+    <div id="chapters" hidden></div>
+    <div id="attach" hidden>
+      <img id="attachImg" alt="">
+      <span>Photo added</span>
+      <button class="x" id="attachX" aria-label="Remove photo">✕</button>
+    </div>
+    <div class="bar">
+      <button class="icon round" id="camBtn" aria-label="Add photo">
+        <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+      </button>
+      <textarea id="input" rows="1" placeholder="Ask a physics question…"></textarea>
+      <button class="icon round" id="micBtn" aria-label="Speak">
+        <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
+      <button class="icon round send" id="sendBtn" aria-label="Send">
+        <svg viewBox="0 0 24 24" class="go"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+        <svg viewBox="0 0 24 24" class="stopi"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
+      </button>
+    </div>
+  </footer>
+</div>
+
+<!-- Chats drawer -->
+<div id="drawer" class="sheet-wrap" hidden>
+  <div class="scrim" data-close></div>
+  <aside class="drawer">
+    <div class="drawer-head">
+      <b>Your chats</b>
+      <button class="pill" id="newBtn2">+ New chat</button>
+    </div>
+    <div id="chatList"></div>
+    <p class="privacy">🔒 Chats are saved only on this phone.</p>
+  </aside>
+</div>
+
+<!-- Photo source sheet -->
+<div id="photoSheet" class="sheet-wrap" hidden>
+  <div class="scrim" data-close></div>
+  <div class="sheet">
+    <b>Add a photo</b>
+    <button class="row-btn" id="takePhoto">📷 Take a photo</button>
+    <button class="row-btn" id="pickPhoto">🖼️ Choose from gallery</button>
+    <p class="small">Keep the whole question in the photo, flat and well lit.</p>
+  </div>
+</div>
+
+<!-- Settings -->
+<div id="settings" class="page" hidden>
+  <header class="page-head">
+    <button class="icon" data-close aria-label="Back">
+      <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <b>Settings</b>
+  </header>
+  <div class="page-body">
+    <section class="card" id="keyCard">
+      <h3>Gemini AI key</h3>
+      <p class="small">Physics AI uses Google's free Gemini AI. You can use the same key as your other apps.</p>
+      <div id="keyStatus" class="status"></div>
+      <input id="keyInput" type="password" autocomplete="off" placeholder="Paste your key here (AIza… or AQ.…)">
+      <div class="btns">
+        <button class="pill" id="pasteKey">Paste</button>
+        <button class="pill" id="testKey">Test key</button>
+        <button class="pill primary" id="saveKey">Save</button>
+      </div>
+      <button class="link" id="getKey">Get a free key → aistudio.google.com/apikey</button>
+    </section>
+
+    <section class="card">
+      <h3>Answer language</h3>
+      <div class="seg" data-setting="lang">
+        <button data-v="en">English</button>
+        <button data-v="bn">বাংলা</button>
+      </div>
+      <p class="small">বাংলা: explanations in Bengali, with formulas and technical terms in English as in your exam.</p>
+    </section>
+
+    <section class="card">
+      <h3>Level</h3>
+      <div class="seg" data-setting="level">
+        <button data-v="board">WBCHSE Board</button>
+        <button data-v="jee">JEE Main</button>
+      </div>
+      <p class="small">Board: answers written the way examiners want them. JEE: deeper problems, shortcuts and traps.</p>
+    </section>
+
+    <section class="card">
+      <h3>Look</h3>
+      <div class="seg" data-setting="theme">
+        <button data-v="light">Light</button>
+        <button data-v="dark">Dark</button>
+      </div>
+      <div class="seg" data-setting="size">
+        <button data-v="s">A</button>
+        <button data-v="m">A+</button>
+        <button data-v="l">A++</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3>Privacy</h3>
+      <p class="small">There is no account and no login. Your chats and photos are stored only inside this app on your phone.
+        Only the question you send goes to Google's Gemini to get the answer. On the free plan Google may use it to improve its AI,
+        so don't send personal photos.</p>
+      <button class="pill danger" id="wipe">Delete all chats</button>
+    </section>
+    <p class="small center" id="version"></p>
+  </div>
+</div>
+
+<div id="toast" hidden></div>
+
+<script src="lib/katex.min.js"></script>
+<script src="lib/marked.min.js"></script>
+<script src="lib/purify.min.js"></script>
+<script src="render.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
