@@ -16,25 +16,38 @@ final class Store {
     void setKey(String k) { p.edit().putString("key", clean(k)).apply(); }
     static String clean(String k) { return k == null ? "" : k.replaceAll("\\s+", ""); }
 
-    String masked() {
-        String k = key();
+    String claudeKey() { return p.getString("ckey", "").trim(); }
+    void setClaudeKey(String k) { p.edit().putString("ckey", clean(k)).apply(); }
+
+    /** Which AI answers: "claude" (paid key) or "gemini" (free key). */
+    boolean useClaude() { return "claude".equals(get("ai")); }
+    /** True when the chosen AI has a key. */
+    boolean ready() { return useClaude() ? !claudeKey().isEmpty() : hasKey(); }
+
+    String masked() { return mask(key()); }
+    String maskedClaude() { return mask(claudeKey()); }
+
+    private static String mask(String k) {
         if (k.length() < 10) return k.isEmpty() ? "" : "••••";
         return k.substring(0, 4) + "…" + k.substring(k.length() - 4);
     }
 
-    /** lang = en | bn, level = board | jee, theme = light | dark, size = s | m | l */
+    /** lang = en | bn, level = board | jee, theme = light | dark, size = s | m | l,
+     *  ai = claude | gemini, cmodel = haiku | sonnet | opus */
     String get(String name) {
         switch (name) {
             case "lang": return p.getString("lang", "en");
             case "level": return p.getString("level", "board");
             case "theme": return p.getString("theme", "light");
             case "size": return p.getString("size", "m");
+            case "ai": return p.getString("ai", "gemini");
+            case "cmodel": return p.getString("cmodel", "sonnet");
             default: return "";
         }
     }
 
     void set(String name, String value) {
-        if (!name.matches("lang|level|theme|size") || value == null || !value.matches("[a-z]{1,8}")) return;
+        if (!name.matches("lang|level|theme|size|ai|cmodel") || value == null || !value.matches("[a-z]{1,8}")) return;
         p.edit().putString(name, value).apply();
     }
 

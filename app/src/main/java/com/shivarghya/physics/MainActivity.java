@@ -254,6 +254,7 @@ public final class MainActivity extends Activity {
         final String id = chat.optString("id");
         final Gemini.Call call = new Gemini.Call();
         current = call;
+        final boolean useClaude = store.useClaude();
         js("App.onStart(" + q(id) + ")");
         work.execute(() -> {
             final long[] lastPush = {0};
@@ -262,14 +263,15 @@ public final class MainActivity extends Activity {
             try {
                 JSONArray conv = contents(chat);
                 String sys = Tutor.system(store.get("level"), store.get("lang"));
-                String[] r = Gemini.answer(store, sys, conv, call, soFar -> {
+                Gemini.Listener l = soFar -> {
                     partial[0] = soFar;
                     long now = System.currentTimeMillis();
                     if (now - lastPush[0] > 90) {
                         lastPush[0] = now;
                         js("App.onDelta(" + q(id) + "," + q(soFar) + ")");
                     }
-                });
+                };
+                String[] r = useClaude ? Claude.answer(store, sys, conv, call, l) : Gemini.answer(store, sys, conv, call, l);
                 reply.put("role", "model").put("text", r[0]).put("model", r[1]);
             } catch (Gemini.Cancelled e) {
                 try {
@@ -278,7 +280,7 @@ public final class MainActivity extends Activity {
             } catch (Exception e) {
                 try {
                     reply.put("role", "model").put("error", true).put("text",
-                            call.cancelled ? "Stopped." : Gemini.friendly(e));
+                            call.cancelled ? "Stopped." : useClaude ? Claude.friendly(e) : Gemini.friendly(e));
                 } catch (JSONException ignored) { }
             }
             try {
@@ -301,8 +303,8 @@ public final class MainActivity extends Activity {
         public String init() {
             try {
                 JSONObject st = new JSONObject();
-                for (String n : new String[]{"lang", "level", "theme", "size"}) st.put(n, store.get(n));
-                return new JSONObject().put("hasKey", store.hasKey()).put("settings", st).toString();
+                for (String n : new String[]{"lang", "level", "theme", "size", "ai", "cmodel"}) st.put(n, store.get(n));
+                return new JSONObject().put("hasKey", store.ready()).put("settings", st).toString();
             } catch (JSONException e) {
                 return "{}";
             }
@@ -324,14 +326,23 @@ public final class MainActivity extends Activity {
         public String getKeyInfo() {
             try {
                 return new JSONObject().put("hasKey", store.hasKey()).put("masked", store.masked())
-                        .put("version", version()).toString();
+                        .put("hasClaude", !store.claudeKey().isEmpty()).put("maskedClaude", store.maskedClaude())
+                        .put("ready", store.ready()).put("version", version()).toString();
             } catch (JSONException e) {
                 return "{}";
             }
         }
 
+        /** which = "claude" or "gemini" */
         @JavascriptInterface
-        public void saveKey(String k) { store.setKey(k); }
+        public void saveKey(String which, String k) {
+            if ("claude".equals(which)) {
+                store.setClaudeKey(k);
+                if (!Store.clean(k).isEmpty()) store.set("ai", "claude");
+            } else {
+                store.setKey(k);
+            }
+        }
 
         @JavascriptInterface
         public String pasteKey() {
@@ -342,18 +353,21 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void testKey(String k) {
-            final String key = Store.clean(k).isEmpty() ? store.key() : Store.clean(k);
+        public void testKey(String which, String k) {
+            final boolean claude = "claude".equals(which);
+            final String saved = claude ? store.claudeKey() : store.key();
+            final String key = Store.clean(k).isEmpty() ? saved : Store.clean(k);
+            final String cb = "App.onKeyTest(" + q(claude ? "claude" : "gemini") + ",";
             if (key.isEmpty()) {
-                js("App.onKeyTest(false," + q("Paste a key first.") + ")");
+                js(cb + "false," + q("Paste a key first.") + ")");
                 return;
             }
             work.execute(() -> {
                 try {
-                    String m = Gemini.test(store, key);
-                    js("App.onKeyTest(true," + q("The key works ✓ (AI model: " + m + "). Now tap Save.") + ")");
+                    String m = claude ? Claude.test(store, key) : Gemini.test(store, key);
+                    js(cb + "true," + q("The key works ✓ (AI model: " + m + "). Now tap Save.") + ")");
                 } catch (Exception e) {
-                    js("App.onKeyTest(false," + q(Gemini.friendly(e)) + ")");
+                    js(cb + "false," + q(claude ? Claude.friendly(e) : Gemini.friendly(e)) + ")");
                 }
             });
         }
@@ -362,7 +376,10 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public boolean send(String chatId, String text, String mode, int marks) {
             if (current != null) return false;
-            if (!store.hasKey()) { toast("Add your Gemini key in Settings first."); return false; }
+            if (!store.ready()) {
+                toast(store.useClaude() ? "Add your Claude key in Settings first." : "Add your Gemini key in Settings first.");
+                return false;
+            }
             JSONObject chat = Chats.validId(chatId) ? chats.load(chatId) : null;
             if (chat == null) chat = chats.create();
             String id = chat.optString("id");

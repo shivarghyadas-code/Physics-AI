@@ -173,7 +173,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .card h3 { margin: 0 0 6px; font-size: 1em; }
 .small { font-size: .82em; color: var(--muted); margin: 6px 0; }
 .center { text-align: center; }
-#keyInput { width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; background: var(--bg);
+.key-input { width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; background: var(--bg);
   color: var(--ink); font: inherit; margin: 6px 0 8px; }
 .btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .pill { border: 1px solid var(--line); border-radius: 18px; padding: 7px 14px; font-size: .88em; font-weight: 600; }
@@ -196,3 +196,5 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 /* no-key banner */
 .banner { max-width: 640px; margin: 0 auto 12px; background: var(--warn-bg); border-radius: 14px; padding: 12px 14px; font-size: .9em; }
 .banner button { color: var(--brand); font-weight: 700; text-decoration: underline; }
+.sub-h { margin-top: 14px !important; }
+.key-card.off { opacity: .55; }

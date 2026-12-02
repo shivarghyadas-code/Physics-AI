@@ -21,7 +21,7 @@
 
   const S = {
     chatId: '', msgs: [], mode: 'ask', marks: 3, attached: false, busy: false,
-    settings: { lang: 'en', level: 'board', theme: 'light', size: 'm' }, hasKey: false,
+    settings: { lang: 'en', level: 'board', theme: 'light', size: 'm', ai: 'gemini', cmodel: 'sonnet' }, hasKey: false,
     liveEl: null, liveText: '', raf: 0
   };
 
@@ -49,8 +49,19 @@
     const r = document.documentElement;
     r.classList.toggle('dark', S.settings.theme === 'dark');
     r.classList.remove('fs-s', 'fs-m', 'fs-l'); r.classList.add('fs-' + (S.settings.size || 'm'));
+    const ai = S.settings.ai === 'claude'
+      ? 'Claude ' + ({ haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus' }[S.settings.cmodel] || '') : 'Gemini';
     $('#levelLabel').textContent = (S.settings.level === 'jee' ? 'JEE Main' : 'WBCHSE Board')
-      + (S.settings.lang === 'bn' ? ' · বাংলা' : '');
+      + (S.settings.lang === 'bn' ? ' · বাংলা' : '') + ' · ' + ai;
+    $('#aiNote').textContent = S.settings.ai === 'claude'
+      ? 'Claude answers your questions. Needs a Claude API key with credit.'
+      : 'Gemini answers your questions, free, with limits per minute and per day.';
+    $('#cmodelNote').textContent = {
+      haiku: 'Haiku: cheapest and fastest. Good for quick doubts and quizzes.',
+      sonnet: 'Sonnet: best value. Strong at physics derivations and numericals.',
+      opus: 'Opus: strongest and about twice the price of Sonnet. For the hardest JEE problems.'
+    }[S.settings.cmodel] || '';
+    $$('.key-card').forEach((c) => c.classList.toggle('off', c.dataset.ai !== S.settings.ai));
     $$('.seg').forEach((seg) => {
       const v = S.settings[seg.dataset.setting];
       seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
@@ -102,7 +113,7 @@
     const old = $('.banner'); if (old) old.remove();
     if (S.hasKey) return;
     const b = document.createElement('div'); b.className = 'banner';
-    b.innerHTML = '🔑 First add your free Gemini key. <button>Open settings</button>';
+    b.innerHTML = '🔑 First add your ' + (S.settings.ai === 'claude' ? 'Claude' : 'free Gemini') + ' key. <button>Open settings</button>';
     b.querySelector('button').onclick = openSettings;
     $('#feed').insertBefore(b, $('#feed').firstChild);
   }
@@ -200,8 +211,8 @@
       if (S.msgs.length && !S.busy) newChat();
       $('#input').value = text; autoGrow(); $('#input').focus();
     },
-    onKeyTest(ok, msg) {
-      const st = $('#keyStatus'); st.className = 'status ' + (ok ? 'ok' : 'bad'); st.textContent = msg;
+    onKeyTest(which, ok, msg) {
+      const st = keyCard(which).querySelector('.status'); st.className = 'status ' + (ok ? 'ok' : 'bad'); st.textContent = msg;
     },
     toast,
     back() {
@@ -280,16 +291,27 @@
   }
 
   // ------------------------------------------------------------------ settings page
+  function keyCard(which) { return document.querySelector('.key-card[data-ai="' + which + '"]'); }
+  function showKeyStatus(j) {
+    [['claude', j.hasClaude, j.maskedClaude], ['gemini', j.hasKey, j.masked]].forEach(([w, has, masked]) => {
+      const st = keyCard(w).querySelector('.status');
+      st.className = 'status ' + (has ? 'ok' : 'bad');
+      st.textContent = has ? 'Key saved: ' + masked : 'No key yet.';
+    });
+  }
   function openSettings() {
     const j = JSON.parse(call('getKeyInfo') || '{}');
-    $('#keyInput').value = '';
-    const st = $('#keyStatus');
-    if (j.hasKey) { st.className = 'status ok'; st.textContent = 'Key saved: ' + j.masked; }
-    else { st.className = 'status bad'; st.textContent = 'No key yet.'; }
+    $$('.key-input').forEach((i) => { i.value = ''; });
+    showKeyStatus(j);
     $('#version').textContent = 'Physics AI ' + (j.version || '');
     $('#settings').hidden = false;
   }
-  function closeSettings() { $('#settings').hidden = true; noKeyBanner(); }
+  function refreshReady() {
+    const j = JSON.parse(call('getKeyInfo') || '{}');
+    S.hasKey = !!j.ready;
+    return j;
+  }
+  function closeSettings() { $('#settings').hidden = true; refreshReady(); noKeyBanner(); }
 
   function clearAttachUi() {
     S.attached = false; $('#attach').hidden = true; $('#attachImg').removeAttribute('src');
@@ -345,22 +367,27 @@
         S.settings[seg.dataset.setting] = b.dataset.v;
         call('setSetting', seg.dataset.setting, b.dataset.v);
         applyLook();
+        refreshReady();
       };
     }));
-    $('#pasteKey').onclick = () => { const k = call('pasteKey'); if (k) $('#keyInput').value = k; else toast('Clipboard is empty'); };
-    $('#testKey').onclick = () => {
-      const k = $('#keyInput').value.trim();
-      const s = $('#keyStatus'); s.className = 'status wait'; s.textContent = 'Testing the key…';
-      call('testKey', k);
-    };
-    $('#saveKey').onclick = () => {
-      const k = $('#keyInput').value.trim();
-      if (k.length < 20) { toast('Paste the whole key first'); return; }
-      call('saveKey', k); S.hasKey = true;
-      const s = $('#keyStatus'); s.className = 'status ok'; s.textContent = 'Saved ✓ You can start asking now.';
-      $('#keyInput').value = '';
-    };
-    $('#getKey').onclick = () => call('openUrl', 'https://aistudio.google.com/apikey');
+    $$('.key-card').forEach((card) => {
+      const which = card.dataset.ai, input = card.querySelector('.key-input'), st = card.querySelector('.status');
+      card.querySelector('[data-k=paste]').onclick = () => { const k = call('pasteKey'); if (k) input.value = k; else toast('Clipboard is empty'); };
+      card.querySelector('[data-k=test]').onclick = () => {
+        st.className = 'status wait'; st.textContent = 'Testing the key…';
+        call('testKey', which, input.value.trim());
+      };
+      card.querySelector('[data-k=save]').onclick = () => {
+        const k = input.value.trim();
+        if (k.length < 20) { toast('Paste the whole key first'); return; }
+        call('saveKey', which, k);
+        if (which === 'claude') { S.settings.ai = 'claude'; applyLook(); }
+        refreshReady();
+        st.className = 'status ok'; st.textContent = 'Saved ✓ You can start asking now.';
+        input.value = '';
+      };
+      card.querySelector('[data-k=get]').onclick = (e) => call('openUrl', e.currentTarget.dataset.url);
+    });
     $('#wipe').onclick = (e) => {
       const b = e.currentTarget;
       if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Tap again to delete every chat'; return; }

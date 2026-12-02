@@ -1,0 +1,271 @@
+package com.shivarghya.physics;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.SocketTimeoutException;
+import java.net.URL;
+import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/** Talks to Anthropic's Claude API (paid key from console.anthropic.com) and streams the answer back. */
+final class Claude {
+    private Claude() {}
+
+    private static final String URL_MESSAGES = "https://api.anthropic.com/v1/messages";
+    private static final String URL_MODELS = "https://api.anthropic.com/v1/models";
+    private static final String VERSION = "2023-06-01";
+    private static final int MAX_TOKENS = 8000;
+
+    /** Setting value -> model ID. If a name is retired, the app asks Anthropic for the newest one in that family. */
+    static String modelFor(String choice) {
+        switch (choice == null ? "" : choice) {
+            case "haiku": return "claude-haiku-5-5";
+            case "opus": return "claude-opus-5-5";
+            default: return "claude-sonnet-5-5";
+        }
+    }
+
+    static final class ApiError extends IOException {
+        final int code;
+        final String type;
+        ApiError(int code, String type, String message) {
+            super(message);
+            this.code = code;
+            this.type = type == null ? "" : type;
+        }
+        boolean modelMissing() { return code == 404 || "not_found_error".equals(type); }
+        boolean noCredit() {
+            String m = String.valueOf(getMessage()).toLowerCase(Locale.ROOT);
+            return m.contains("credit balance") || m.contains("billing");
+        }
+    }
+
+    // ------------------------------------------------------------------ answer
+
+    /** @param contents the conversation in Gemini's format; converted here. Returns {text, model}. */
+    static String[] answer(Store store, String system, JSONArray contents, Gemini.Call call, Gemini.Listener l)
+            throws IOException {
+        JSONObject body;
+        try {
+            body = new JSONObject()
+                    .put("max_tokens", MAX_TOKENS)
+                    .put("system", system)
+                    .put("messages", convert(contents))
+                    .put("stream", true);
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        String family = store.get("cmodel");
+        String model = modelFor(family);
+        String key = store.claudeKey();
+        StringBuilder got = new StringBuilder();
+        try {
+            body.put("model", model);
+            stream(key, body, call, got, l);
+        } catch (ApiError e) {
+            if (!e.modelMissing() || got.length() > 0) throw e;
+            String newer = newest(key, family);
+            if (newer == null || newer.equals(model)) throw e;
+            model = newer;
+            try { body.put("model", model); } catch (JSONException ignored) { }
+            stream(key, body, call, got, l);
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        } catch (IOException e) {
+            if (call.cancelled) throw new Gemini.Cancelled();
+            throw e;
+        }
+        return new String[]{got.toString(), model};
+    }
+
+    /** Gemini {role:user|model, parts:[{text}|{inlineData}]} -> Claude {role:user|assistant, content:[...]} */
+    static JSONArray convert(JSONArray contents) throws JSONException {
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < contents.length(); i++) {
+            JSONObject c = contents.getJSONObject(i);
+            JSONArray parts = c.getJSONArray("parts"), blocks = new JSONArray();
+            for (int k = 0; k < parts.length(); k++) {
+                JSONObject p = parts.getJSONObject(k);
+                JSONObject img = p.optJSONObject("inlineData");
+                if (img != null) {
+                    blocks.put(new JSONObject().put("type", "image").put("source", new JSONObject()
+                            .put("type", "base64").put("media_type", img.optString("mimeType", "image/jpeg"))
+                            .put("data", img.getString("data"))));
+                } else if (!p.optString("text").trim().isEmpty()) {
+                    blocks.put(new JSONObject().put("type", "text").put("text", p.getString("text")));
+                }
+            }
+            if (blocks.length() == 0) continue;
+            out.put(new JSONObject().put("role", "model".equals(c.optString("role")) ? "assistant" : "user")
+                    .put("content", blocks));
+        }
+        return out;
+    }
+
+    private static HttpURLConnection open(String url, String key) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(20000);
+        c.setReadTimeout(150000);
+        c.setRequestProperty("x-api-key", key);
+        c.setRequestProperty("anthropic-version", VERSION);
+        c.setRequestProperty("content-type", "application/json; charset=utf-8");
+        return c;
+    }
+
+    private static void stream(String key, JSONObject body, Gemini.Call call, StringBuilder out, Gemini.Listener l)
+            throws IOException {
+        HttpURLConnection c = open(URL_MESSAGES, key);
+        call.conn = c;
+        try {
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            byte[] data = body.toString().getBytes(StandardCharsets.UTF_8);
+            c.setFixedLengthStreamingMode(data.length);
+            try (OutputStream os = c.getOutputStream()) {
+                os.write(data);
+            }
+            int code = c.getResponseCode();
+            if (code != 200) throw parseError(code, Gemini.read(c.getErrorStream()));
+
+            String stop = "";
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    if (call.cancelled) throw new Gemini.Cancelled();
+                    if (!line.startsWith("data:")) continue;
+                    String json = line.substring(5).trim();
+                    if (json.isEmpty()) continue;
+                    JSONObject ev;
+                    try {
+                        ev = new JSONObject(json);
+                    } catch (JSONException e) {
+                        continue;
+                    }
+                    String type = ev.optString("type");
+                    if ("content_block_delta".equals(type)) {
+                        JSONObject d = ev.optJSONObject("delta");
+                        if (d != null && "text_delta".equals(d.optString("type"))) {
+                            out.append(d.optString("text"));
+                            l.onText(out.toString());
+                        }
+                    } else if ("message_delta".equals(type)) {
+                        JSONObject d = ev.optJSONObject("delta");
+                        if (d != null && !d.isNull("stop_reason")) stop = d.optString("stop_reason");
+                    } else if ("error".equals(type)) {
+                        JSONObject e = ev.optJSONObject("error");
+                        String et = e == null ? "" : e.optString("type");
+                        throw new ApiError("overloaded_error".equals(et) ? 529 : 500, et,
+                                e == null ? "Claude stopped with an error." : e.optString("message"));
+                    }
+                }
+            }
+            if (out.length() == 0) {
+                throw new ApiError(200, "empty", "refusal".equals(stop)
+                        ? "Claude would not answer this. Try asking in a different way."
+                        : "Claude sent an empty answer. Please try again.");
+            }
+            if ("max_tokens".equals(stop)) out.append("\n\n*(The answer was too long and got cut off. Ask \"continue\".)*");
+        } finally {
+            call.conn = null;
+            c.disconnect();
+        }
+    }
+
+    // ------------------------------------------------------------------ key test, model list
+
+    /** Small request to check the key. Returns the model that answered. */
+    static String test(Store store, String key) throws IOException {
+        String family = store.get("cmodel");
+        String model = modelFor(family);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            HttpURLConnection c = open(URL_MESSAGES, key);
+            try {
+                c.setRequestMethod("POST");
+                c.setDoOutput(true);
+                byte[] data = new JSONObject().put("model", model).put("max_tokens", 5)
+                        .put("messages", new JSONArray().put(new JSONObject().put("role", "user")
+                                .put("content", "Reply with just: OK"))).toString().getBytes(StandardCharsets.UTF_8);
+                c.setFixedLengthStreamingMode(data.length);
+                try (OutputStream os = c.getOutputStream()) {
+                    os.write(data);
+                }
+                int code = c.getResponseCode();
+                if (code == 200) return model;
+                ApiError e = parseError(code, Gemini.read(c.getErrorStream()));
+                if (attempt == 0 && e.modelMissing()) {
+                    String newer = newest(key, family);
+                    if (newer != null && !newer.equals(model)) { model = newer; continue; }
+                }
+                throw e;
+            } catch (JSONException e) {
+                throw new IllegalStateException(e);
+            } finally {
+                c.disconnect();
+            }
+        }
+        throw new IOException("Claude did not answer.");
+    }
+
+    /** Newest model ID in a family (haiku / sonnet / opus) that this key can use, or null. */
+    static String newest(String key, String family) {
+        String fam = family == null || family.isEmpty() ? "sonnet" : family;
+        HttpURLConnection c = null;
+        try {
+            c = open(URL_MODELS + "?limit=100", key);
+            if (c.getResponseCode() != 200) return null;
+            JSONArray data = new JSONObject(Gemini.read(c.getInputStream())).optJSONArray("data");
+            if (data == null) return null;
+            List<String> ids = new ArrayList<>();
+            for (int i = 0; i < data.length(); i++) {
+                JSONObject m = data.getJSONObject(i);
+                String id = m.optString("id");
+                String line = m.optString("line", "");
+                if (fam.equals(line) || id.contains("-" + fam)) ids.add(id);
+            }
+            return ids.isEmpty() ? null : ids.get(0);   // the API lists newest first
+        } catch (IOException | JSONException e) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    static ApiError parseError(int code, String resp) {
+        String msg = "HTTP " + code, type = "";
+        try {
+            JSONObject e = new JSONObject(resp).getJSONObject("error");
+            msg = e.optString("message", msg);
+            type = e.optString("type", "");
+        } catch (JSONException ignored) {
+            // not JSON
+        }
+        return new ApiError(code, type, msg);
+    }
+
+    /** A message a student can act on. */
+    static String friendly(Throwable e) {
+        if (e instanceof UnknownHostException) return "No internet. Turn on mobile data or Wi-Fi and try again.";
+        if (e instanceof SocketTimeoutException) return "The internet is too slow right now. Please try again.";
+        if (e instanceof ApiError) {
+            ApiError a = (ApiError) e;
+            if (a.noCredit()) return "Your Claude account has no credit left. Add credit at console.anthropic.com "
+                    + "→ Billing, or switch to Gemini (free) in ⚙ Settings.";
+            if (a.code == 401) return "Your Claude key is not correct. Open ⚙ Settings and paste the key again.";
+            if (a.code == 403) return "This Claude key is not allowed to do this (" + a.getMessage() + ").";
+            if (a.code == 429) return "Too many questions too fast for your Claude key. Wait a minute and try again.";
+            if (a.code == 529 || a.code >= 500) return "Claude's servers are busy. Please try again in a few seconds.";
+            return a.getMessage();
+        }
+        return Gemini.friendly(e);
+    }
+}

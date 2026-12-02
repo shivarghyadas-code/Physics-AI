@@ -1,6 +1,6 @@
 # Physics AI
 
-A private physics teacher for an Android phone (made for an Oppo F31 Pro). It covers WBCHSE Class 11–12 physics and JEE Main, uses Google's free Gemini AI, and works without an account or login.
+A private physics teacher for an Android phone (made for an Oppo F31 Pro). It covers WBCHSE Class 11–12 physics and JEE Main, answers with Anthropic's Claude (your own API key) or Google's free Gemini, and works without an account or login.
 
 ## What it does
 - **Ask**: type, speak (🎤) or photograph (📷) any physics question. Numericals come back as *Given → To find → Formula → Solution → Answer → Check*, with units at every step.
@@ -13,13 +13,17 @@ A private physics teacher for an Android phone (made for an Oppo F31 Pro). It co
 
 ## Private
 - Chats and photos are stored only inside the app on the phone. *Delete all chats* in Settings wipes them.
-- The only thing sent anywhere is the question you ask, to Google's Gemini to get the answer.
+- The only thing sent anywhere is the question you ask, to the AI you chose (Claude or Gemini), to get the answer.
 - The app needs only the internet permission. Camera, gallery and voice typing are done by the phone's own apps.
 
 ## One-time setup
 1. Install `Physics-AI.apk` from the **download** branch or the latest Release.
 2. Open the app → Settings → **Get a free key**, sign in with Google, **Create API key**, copy it.
 3. Back in the app: **Paste** → **Test key** → **Save**. (The same key as your other apps works.)
+
+**To use Claude instead:** make a key at console.anthropic.com → API keys (the API needs prepaid credit, separate from a
+Claude.ai subscription). In Settings pick **Claude**, paste the key, **Test key**, **Save**, and choose a model:
+Haiku (cheapest), Sonnet (best value, default) or Opus (strongest).
 
 ## Build
 GitHub Actions builds the APK on every push to `main`. Add the repository secret `KEYSTORE_PASS` (any long password).

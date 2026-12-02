@@ -120,17 +120,47 @@
     <b>Settings</b>
   </header>
   <div class="page-body">
-    <section class="card" id="keyCard">
-      <h3>Gemini AI key</h3>
-      <p class="small">Physics AI uses Google's free Gemini AI. You can use the same key as your other apps.</p>
-      <div id="keyStatus" class="status"></div>
-      <input id="keyInput" type="password" autocomplete="off" placeholder="Paste your key here (AIza… or AQ.…)">
-      <div class="btns">
-        <button class="pill" id="pasteKey">Paste</button>
-        <button class="pill" id="testKey">Test key</button>
-        <button class="pill primary" id="saveKey">Save</button>
+    <section class="card">
+      <h3>Which AI answers</h3>
+      <div class="seg" data-setting="ai">
+        <button data-v="claude">Claude</button>
+        <button data-v="gemini">Gemini (free)</button>
       </div>
-      <button class="link" id="getKey">Get a free key → aistudio.google.com/apikey</button>
+      <p class="small" id="aiNote"></p>
+    </section>
+
+    <section class="card key-card" data-ai="claude">
+      <h3>Claude API key</h3>
+      <p class="small">From console.anthropic.com. This is separate from a Claude.ai subscription: the API is paid with
+        prepaid credit, charged per question.</p>
+      <div class="status"></div>
+      <input class="key-input" type="password" autocomplete="off" placeholder="Paste your key here (sk-ant-…)">
+      <div class="btns">
+        <button class="pill" data-k="paste">Paste</button>
+        <button class="pill" data-k="test">Test key</button>
+        <button class="pill primary" data-k="save">Save</button>
+      </div>
+      <h3 class="sub-h">Claude model</h3>
+      <div class="seg" data-setting="cmodel">
+        <button data-v="haiku">Haiku</button>
+        <button data-v="sonnet">Sonnet</button>
+        <button data-v="opus">Opus</button>
+      </div>
+      <p class="small" id="cmodelNote"></p>
+      <button class="link" data-k="get" data-url="https://console.anthropic.com/settings/keys">Get a key → console.anthropic.com</button>
+    </section>
+
+    <section class="card key-card" data-ai="gemini">
+      <h3>Gemini AI key</h3>
+      <p class="small">Google's Gemini is free. You can use the same key as your other apps.</p>
+      <div class="status"></div>
+      <input class="key-input" type="password" autocomplete="off" placeholder="Paste your key here (AIza… or AQ.…)">
+      <div class="btns">
+        <button class="pill" data-k="paste">Paste</button>
+        <button class="pill" data-k="test">Test key</button>
+        <button class="pill primary" data-k="save">Save</button>
+      </div>
+      <button class="link" data-k="get" data-url="https://aistudio.google.com/apikey">Get a free key → aistudio.google.com/apikey</button>
     </section>
 
     <section class="card">
@@ -167,8 +197,9 @@
     <section class="card">
       <h3>Privacy</h3>
       <p class="small">There is no account and no login. Your chats and photos are stored only inside this app on your phone.
-        Only the question you send goes to Google's Gemini to get the answer. On the free plan Google may use it to improve its AI,
-        so don't send personal photos.</p>
+        Only the question you send goes to the AI you chose (Anthropic's Claude or Google's Gemini) to get the answer.
+        Anthropic does not train on API questions by default. On Gemini's free plan Google may use them to improve its AI,
+        so don't send personal photos there.</p>
       <button class="pill danger" id="wipe">Delete all chats</button>
     </section>
     <p class="small center" id="version"></p>
