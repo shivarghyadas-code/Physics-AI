@@ -718,9 +718,10 @@ public final class MainActivity extends Activity {
             Uri u = PhotoProvider.imageUri(chatId, name);
             Intent i;
             if (share) {
-                i = Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("application/pdf")
-                        .putExtra(Intent.EXTRA_STREAM, u).setClipData(ClipData.newRawUri("script", u))
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share marked script");
+                Intent send = new Intent(Intent.ACTION_SEND).setType("application/pdf")
+                        .putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                send.setClipData(ClipData.newRawUri("script", u));
+                i = Intent.createChooser(send, "Share marked script");
             } else {
                 i = new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/pdf")
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
