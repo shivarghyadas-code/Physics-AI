@@ -709,7 +709,8 @@ public final class MainActivity extends Activity {
                         i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
                         startActivityForResult(i, REQ_CAMERA);
                     } else if ("pdf".equals(source)) {
-                        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf")
+                        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                        .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/pdf", "image/*"})
                                 .addCategory(Intent.CATEGORY_OPENABLE);
                         startActivityForResult(i, REQ_PDF);
                     } else {
@@ -870,10 +871,10 @@ public final class MainActivity extends Activity {
         }
         if (res != RESULT_OK) return;
         if (req == REQ_CAMERA) {
+            // Some camera apps (Oppo / ColorOS) return before the photo is fully saved: Photos.prepare waits for it.
             File f = PhotoProvider.captureFile(this);
-            if (f.exists() && f.length() > 0) loadPhotos(java.util.Collections.singletonList(Uri.fromFile(f)));
-            else if (data != null && data.getData() != null) loadPhotos(java.util.Collections.singletonList(data.getData()));
-            else toast("The camera did not return a photo. Try again.");
+            Uri u = (f.exists() || data == null || data.getData() == null) ? Uri.fromFile(f) : data.getData();
+            loadPhotos(java.util.Collections.singletonList(u));
         } else if (req == REQ_GALLERY && data != null) {
             List<Uri> us = new ArrayList<>();
             ClipData cd = data.getClipData();
@@ -881,7 +882,13 @@ public final class MainActivity extends Activity {
             else if (data.getData() != null) us.add(data.getData());
             if (!us.isEmpty()) loadPhotos(us);
         } else if (req == REQ_PDF && data != null && data.getData() != null) {
-            loadPdf(data.getData());
+            Uri u = data.getData();
+            String type = null;
+            try {
+                type = getContentResolver().getType(u);
+            } catch (RuntimeException ignored) { }
+            if (type != null && type.startsWith("image/")) loadPhotos(java.util.Collections.singletonList(u));   // a photo picked here works too
+            else loadPdf(u);
         }
     }
 
