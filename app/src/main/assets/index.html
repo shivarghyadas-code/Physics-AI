@@ -70,6 +70,10 @@
       <button class="mk" data-m="10">10</button>
     </div>
     <div id="chapters" hidden></div>
+    <div id="pdfProg" hidden>
+      <div class="bar-out"><div class="bar-in" id="pdfBar"></div></div>
+      <span id="pdfProgText"></span>
+    </div>
     <div id="attach" hidden>
       <div id="thumbs"></div>
       <div class="attach-side">
@@ -101,7 +105,6 @@
       <b>Your chats</b>
       <button class="pill" id="newBtn2">+ New chat</button>
     </div>
-    <button class="books-btn" id="booksBtn">📚 <span><b>My Books</b><small>Upload PDFs up to 1 GB and ask from them</small></span></button>
     <div id="chatList"></div>
     <p class="privacy">🔒 Chats are saved only on this phone.</p>
   </aside>
@@ -114,8 +117,25 @@
     <b>Add pages</b>
     <button class="row-btn" id="takePhoto">📷 Take a photo <small>(tap 📷 again for the next page)</small></button>
     <button class="row-btn" id="pickPhoto">🖼️ Choose photos from gallery <small>(you can pick many)</small></button>
-    <button class="row-btn" id="pickPdf">📄 Choose a PDF <small>(a scanned answer script)</small></button>
-    <p class="small">Up to 16 pages. Keep each page flat, straight and well lit, with no shadow.</p>
+    <button class="row-btn" id="pickPdf">📄 Choose a PDF <small>(answer sheet, question paper, notes · up to 1 GB)</small></button>
+    <p class="small">Up to 50 pages in one question. For photos, keep each page flat, straight and well lit, with no shadow.</p>
+  </div>
+</div>
+
+<!-- Which pages of a long PDF -->
+<div id="rangeSheet" class="sheet-wrap" hidden>
+  <div class="scrim" data-close></div>
+  <div class="sheet">
+    <b id="rangeTitle">Which pages?</b>
+    <p class="small" id="rangeNote"></p>
+    <div class="range-row">
+      <label>From page <input id="rangeFrom" type="number" inputmode="numeric" min="1"></label>
+      <label>to <input id="rangeTo" type="number" inputmode="numeric" min="1"></label>
+    </div>
+    <div class="btns">
+      <button class="pill" id="rangeCancel">Cancel</button>
+      <button class="pill primary" id="rangeOk">Add these pages</button>
+    </div>
   </div>
 </div>
 
@@ -221,31 +241,6 @@
       <button class="pill danger" id="wipe">Delete all chats</button>
     </section>
     <p class="small center" id="version"></p>
-  </div>
-</div>
-
-<!-- My Books -->
-<div id="booksPage" class="page" hidden>
-  <header class="page-head">
-    <button class="icon" data-close aria-label="Back">
-      <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
-    </button>
-    <b>My Books</b>
-  </header>
-  <div class="page-body">
-    <section class="card">
-      <h3>Add a book or notes</h3>
-      <p class="small">Any PDF up to 1 GB: textbooks (NCERT, HC Verma, Irodov, Griffiths…), coaching notes, question banks.
-        It stays only on your phone. When you ask, I find the matching pages and send just those to the AI.</p>
-      <button class="pill primary" id="addBook">+ Upload PDF (up to 1 GB)</button>
-      <div id="bookProg" hidden>
-        <div class="bar-out"><div class="bar-in" id="bookBar"></div></div>
-        <span id="bookProgText"></span>
-      </div>
-    </section>
-    <div id="bookList"></div>
-    <p class="small center">Tip: you can say "page 45" or "pages 45-50" in a question to use exact pages
-      (the page number your PDF viewer shows).</p>
   </div>
 </div>
 

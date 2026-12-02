@@ -7,12 +7,11 @@ A private physics teacher for an Android phone (made for an Oppo F31 Pro). It te
 - **Teach me**: pick a topic. It teaches it as a short course, part by part, with check questions after each part.
 - **Exam answer**: pick 1–10 marks and get the answer an examiner wants, with key words in bold and a list of where each mark comes from.
 - **Quiz me**: pick a chapter. It asks one question at a time, marks your answer, explains mistakes and keeps score.
-- **Check my work**: add up to 16 photos or a PDF of your answer script. It marks it like a WBCHSE examiner (step-wise marks, partial credit,
+- **PDFs up to 1 GB** in any mode (answer sheets, question papers, notes): up to 50 pages per question; for longer PDFs
+  you pick the page range.
+- **Check my work**: add up to 50 photos or a PDF of your answer script. It marks it like a WBCHSE examiner (step-wise marks, partial credit,
   extra attempts, blank pages), takes ½ mark off for every spelling mistake, corrects every grammar mistake, and gives back a
   **red-ink marked PDF**: circles round mistakes, arrows to the corrections, marks in the margin and a marks grid on the front page.
-- **My Books**: upload PDFs up to 1 GB (textbooks, notes, question banks). They stay on the phone; each page's text is
-  read once (Android 15+), and for every question only the best-matching pages (or the pages you name, e.g. "page 45")
-  are sent to the AI, which cites page numbers. Scanned PDFs work when you name the pages.
 - Proper formulas (KaTeX) and labelled diagrams (ray diagrams, circuits, graphs) drawn in the answer.
 - **বাংলা** answers (formulas and terms stay in English), **WBCHSE Board** or **JEE Main** level, light/dark mode, three text sizes.
 - Share a question to the app from WhatsApp, Gallery or a PDF, or select text anywhere and pick **Physics AI**.

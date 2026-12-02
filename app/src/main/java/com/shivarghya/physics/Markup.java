@@ -8,7 +8,6 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.graphics.pdf.PdfDocument;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
@@ -52,26 +51,38 @@ final class Markup {
         }
     }
 
-    /** Draws on every page and writes the PDF. Returns false if there was nothing usable to draw. */
+    /** Draws on every page and writes the PDF, one page at a time. Returns false if there was nothing to draw. */
     static boolean makePdf(JSONObject marks, List<File> pages, File out, String title) throws IOException {
         if (marks == null || pages.isEmpty()) return false;
-        PdfDocument pdf = new PdfDocument();
-        try {
-            addPage(pdf, cover(marks, title), 1);
+        try (FileOutputStream os = new FileOutputStream(out)) {
+            JpegPdf pdf = new JpegPdf(new java.io.BufferedOutputStream(os, 1 << 16), pages.size() + 1);
+            addPage(pdf, cover(marks, title));
             JSONArray pg = marks.optJSONArray("pages");
             for (int i = 0; i < pages.size(); i++) {
-                JSONObject p = findPage(pg, i + 1);
-                Bitmap b = drawPage(pages.get(i), p);
-                if (b == null) continue;
-                addPage(pdf, b, i + 2);
+                Bitmap b = drawPage(pages.get(i), findPage(pg, i + 1));
+                if (b == null) b = blank();
+                addPage(pdf, b);
             }
-            try (FileOutputStream os = new FileOutputStream(out)) {
-                pdf.writeTo(os);
-            }
+            pdf.finish();
             return true;
-        } finally {
-            pdf.close();
+        } catch (IOException | RuntimeException e) {
+            //noinspection ResultOfMethodCallIgnored
+            out.delete();
+            throw e instanceof IOException ? (IOException) e : new IOException(e.getMessage());
         }
+    }
+
+    private static void addPage(JpegPdf pdf, Bitmap b) throws IOException {
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        b.compress(Bitmap.CompressFormat.JPEG, 80, bo);
+        pdf.addPage(bo.toByteArray(), b.getWidth(), b.getHeight());
+        b.recycle();
+    }
+
+    private static Bitmap blank() {
+        Bitmap b = Bitmap.createBitmap(PDF_WIDTH, Math.round(PDF_WIDTH * 1.414f), Bitmap.Config.ARGB_8888);
+        b.eraseColor(Color.WHITE);
+        return b;
     }
 
     private static JSONObject findPage(JSONArray pages, int n) {
@@ -81,16 +92,6 @@ final class Markup {
             if (p != null && p.optInt("page", i + 1) == n) return p;
         }
         return n - 1 < pages.length() ? pages.optJSONObject(n - 1) : null;
-    }
-
-    private static void addPage(PdfDocument pdf, Bitmap b, int n) {
-        int w = PDF_WIDTH, h = Math.round(b.getHeight() * (PDF_WIDTH / (float) b.getWidth()));
-        PdfDocument.Page page = pdf.startPage(new PdfDocument.PageInfo.Builder(w, h, n).create());
-        Canvas c = page.getCanvas();
-        c.drawColor(Color.WHITE);
-        c.drawBitmap(b, null, new RectF(0, 0, w, h), new Paint(Paint.FILTER_BITMAP_FLAG));
-        pdf.finishPage(page);
-        b.recycle();
     }
 
     // ------------------------------------------------------------------ pens
