@@ -24,7 +24,7 @@ final class Claude {
     private static final String URL_MESSAGES = "https://api.anthropic.com/v1/messages";
     private static final String URL_MODELS = "https://api.anthropic.com/v1/models";
     private static final String VERSION = "2023-06-01";
-    private static final int MAX_TOKENS = 8000;
+    private static final int MAX_TOKENS = 16000;   // long enough for a full checked script
 
     /** Setting value -> model ID. If a name is retired, the app asks Anthropic for the newest one in that family. */
     static String modelFor(String choice) {

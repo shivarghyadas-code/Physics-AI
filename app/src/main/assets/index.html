@@ -36,18 +36,20 @@
   <main id="feed">
     <section id="welcome">
       <h1>Your private physics teacher</h1>
-      <p class="lead">Ask anything from Class 11–12 physics. Type it, say it, or snap a photo of the question.</p>
+      <p class="lead">From Class 11 to BSc, BTech and MSc. Type a question, say it, snap a photo, or let me check your answer script.</p>
       <div class="starters">
         <button class="starter" data-mode="ask" data-q="Derive the lens maker's formula for a thin double convex lens, with a ray diagram.">
           <b>Derive</b><span>Lens maker's formula, with diagram</span></button>
         <button class="starter" data-mode="board" data-marks="3" data-q="State and explain Gauss's law in electrostatics.">
-          <b>Board answer</b><span>Gauss's law, written for 3 marks</span></button>
+          <b>Exam answer</b><span>Gauss's law, written for 3 marks</span></button>
+        <button class="starter" data-mode="teach" data-q="Teach me quantum tunnelling from the basics.">
+          <b>Teach me</b><span>Quantum tunnelling, step by step from basics</span></button>
         <button class="starter" data-mode="quiz" data-q="Quiz me on Wave Optics.">
           <b>Quiz me</b><span>Wave Optics, one question at a time</span></button>
-        <button class="starter" data-mode="ask" data-q="Explain the photoelectric effect simply, then the exam points I must remember.">
-          <b>Explain</b><span>Photoelectric effect, in simple words</span></button>
       </div>
-      <p class="hint">📷 Tap the camera to solve a question from your book, or pick <b>Check my work</b> and photograph your own solution.</p>
+      <button class="starter wide" id="checkStarter"><b>✍️ Check my answer script</b>
+        <span>Add photos or a PDF of your written answers. I'll mark them like an examiner, take ½ mark off for each spelling mistake,
+        correct your grammar, and give you the script back marked in red ink.</span></button>
     </section>
     <div id="msgs"></div>
   </main>
@@ -55,7 +57,8 @@
   <footer id="composer">
     <div id="modes" role="tablist">
       <button class="mode on" data-mode="ask">Ask</button>
-      <button class="mode" data-mode="board">Board answer</button>
+      <button class="mode" data-mode="teach">Teach me</button>
+      <button class="mode" data-mode="board">Exam answer</button>
       <button class="mode" data-mode="quiz">Quiz me</button>
       <button class="mode" data-mode="check">Check my work</button>
     </div>
@@ -63,13 +66,16 @@
       <span>Marks:</span>
       <button class="mk" data-m="1">1</button><button class="mk" data-m="2">2</button>
       <button class="mk on" data-m="3">3</button><button class="mk" data-m="4">4</button>
-      <button class="mk" data-m="5">5</button>
+      <button class="mk" data-m="5">5</button><button class="mk" data-m="8">8</button>
+      <button class="mk" data-m="10">10</button>
     </div>
     <div id="chapters" hidden></div>
     <div id="attach" hidden>
-      <img id="attachImg" alt="">
-      <span>Photo added</span>
-      <button class="x" id="attachX" aria-label="Remove photo">✕</button>
+      <div id="thumbs"></div>
+      <div class="attach-side">
+        <span id="attachCount"></span>
+        <button class="x" id="attachX" aria-label="Remove all">✕</button>
+      </div>
     </div>
     <div class="bar">
       <button class="icon round" id="camBtn" aria-label="Add photo">
@@ -104,10 +110,11 @@
 <div id="photoSheet" class="sheet-wrap" hidden>
   <div class="scrim" data-close></div>
   <div class="sheet">
-    <b>Add a photo</b>
-    <button class="row-btn" id="takePhoto">📷 Take a photo</button>
-    <button class="row-btn" id="pickPhoto">🖼️ Choose from gallery</button>
-    <p class="small">Keep the whole question in the photo, flat and well lit.</p>
+    <b>Add pages</b>
+    <button class="row-btn" id="takePhoto">📷 Take a photo <small>(tap 📷 again for the next page)</small></button>
+    <button class="row-btn" id="pickPhoto">🖼️ Choose photos from gallery <small>(you can pick many)</small></button>
+    <button class="row-btn" id="pickPdf">📄 Choose a PDF <small>(a scanned answer script)</small></button>
+    <p class="small">Up to 16 pages. Keep each page flat, straight and well lit, with no shadow.</p>
   </div>
 </div>
 
@@ -183,10 +190,12 @@
     <section class="card">
       <h3>Level</h3>
       <div class="seg" data-setting="level">
-        <button data-v="board">WBCHSE Board</button>
-        <button data-v="jee">JEE Main</button>
+        <button data-v="board">Class 11–12</button>
+        <button data-v="jee">JEE</button>
+        <button data-v="bsc">BSc/BTech</button>
+        <button data-v="msc">MSc</button>
       </div>
-      <p class="small">Board: answers written the way examiners want them. JEE: deeper problems, shortcuts and traps.</p>
+      <p class="small" id="levelNote"></p>
     </section>
 
     <section class="card">

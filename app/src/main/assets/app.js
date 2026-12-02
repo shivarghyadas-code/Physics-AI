@@ -5,22 +5,44 @@
   const $$ = (s) => Array.from(document.querySelectorAll(s));
   const PA = window.PA || window.MockPA;   // MockPA is only used when testing in a browser
 
-  const CHAPTERS = [
+  const SCHOOL = [
+    'Units & Measurement', 'Motion in a Straight Line', 'Motion in a Plane', 'Laws of Motion', 'Work, Energy & Power',
+    'Rotational Motion', 'Gravitation', 'Mechanical Properties of Solids', 'Fluids', 'Thermal Properties of Matter',
+    'Thermodynamics', 'Kinetic Theory', 'Oscillations', 'Waves',
     'Electric Charges & Fields', 'Electrostatic Potential & Capacitance', 'Current Electricity',
     'Moving Charges & Magnetism', 'Magnetism & Matter', 'Electromagnetic Induction', 'Alternating Current',
     'Electromagnetic Waves', 'Ray Optics', 'Wave Optics', 'Dual Nature of Radiation & Matter', 'Atoms', 'Nuclei',
     'Semiconductor Electronics'
   ];
-  const MODE_TAG = { ask: '', board: 'Board answer', quiz: 'Quiz', check: 'Check my work' };
+  const TOPICS = {
+    board: SCHOOL,
+    jee: SCHOOL,
+    bsc: ['Mathematical Physics', 'Mechanics', 'Oscillations & Waves', 'Electricity & Magnetism', 'Optics',
+      'Thermal Physics', 'Special Relativity', 'Modern Physics', 'Quantum Mechanics', 'Statistical Mechanics',
+      'Solid State Physics', 'Analog & Digital Electronics', 'Nuclear & Particle Physics', 'Lasers & Fibre Optics',
+      'Semiconductor Physics', 'Atomic & Molecular Physics'],
+    msc: ['Mathematical Methods', 'Classical Mechanics', 'Electrodynamics', 'Quantum Mechanics',
+      'Statistical Mechanics', 'Condensed Matter Physics', 'Atomic & Molecular Spectroscopy', 'Nuclear & Particle Physics',
+      'Electronics', 'Quantum Field Theory basics', 'General Relativity', 'Astrophysics', 'Plasma Physics', 'Computational Physics']
+  };
+  const LEVEL_NAME = { board: 'Class 11–12', jee: 'JEE', bsc: 'BSc/BTech', msc: 'MSc' };
+  const LEVEL_NOTE = {
+    board: 'WBCHSE Class 11–12 (NCERT): answers written the way board examiners want them.',
+    jee: 'JEE Main & Advanced: deeper problems, fastest methods, shortcuts and traps.',
+    bsc: 'BSc (Hons) and BTech Engineering Physics: calculus-based, full derivations, university exam style.',
+    msc: 'MSc, CSIR-NET, GATE, JEST, JAM: full rigour, advanced methods and notation.'
+  };
+  const MODE_TAG = { ask: '', teach: 'Teach me', board: 'Exam answer', quiz: 'Quiz', check: 'Check my work' };
   const PLACE = {
     ask: 'Ask a physics question…',
+    teach: 'What should I teach you?',
     board: 'Which question should I answer for the exam?',
     quiz: 'Pick a chapter, or type your answer…',
-    check: 'Add a photo of your solution, then send'
+    check: 'Add pages (📷), then send'
   };
 
   const S = {
-    chatId: '', msgs: [], mode: 'ask', marks: 3, attached: false, busy: false,
+    chatId: '', msgs: [], mode: 'ask', marks: 3, attached: 0, busy: false,
     settings: { lang: 'en', level: 'board', theme: 'light', size: 'm', ai: 'gemini', cmodel: 'sonnet', first: 'claude' }, hasKey: false,
     keys: { claude: false, gemini: false },
     liveEl: null, liveText: '', raf: 0
@@ -53,7 +75,9 @@
     const cname = 'Claude ' + ({ haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus' }[S.settings.cmodel] || '');
     const ai = S.settings.ai === 'claude' ? cname : S.settings.ai === 'both'
       ? (S.settings.first === 'gemini' ? 'Gemini + Claude' : 'Claude + Gemini') : 'Gemini';
-    $('#levelLabel').textContent = (S.settings.level === 'jee' ? 'JEE' : 'WBCHSE')
+    $('#levelNote').textContent = LEVEL_NOTE[S.settings.level] || '';
+    fillTopics();
+    $('#levelLabel').textContent = (LEVEL_NAME[S.settings.level] || 'Class 11–12')
       + (S.settings.lang === 'bn' ? ' · বাংলা' : '') + ' · ' + ai;
     $('#firstRow').hidden = S.settings.ai !== 'both';
     $('#aiNote').textContent = S.settings.ai === 'claude'
@@ -81,10 +105,16 @@
     if (m.role === 'user') {
       wrap.className = 'msg user';
       const tag = MODE_TAG[m.mode] ? MODE_TAG[m.mode] + (m.mode === 'board' && m.marks ? ' · ' + m.marks + ' marks' : '') : '';
-      wrap.innerHTML = (tag ? '<div class="tag">' + esc(tag) + '</div>' : '')
-        + (m.img ? '<img alt="photo">' : '')
+      const pics = m.imgs || (m.img ? [m.img] : []);
+      const pages = pics.length > 1 ? ' · ' + pics.length + ' pages' : '';
+      wrap.innerHTML = (tag || pages ? '<div class="tag">' + esc((tag || 'Photos') + pages) + '</div>' : '')
+        + (pics.length ? '<div class="pics' + (pics.length === 1 ? ' one' : '') + '"></div>' : '')
         + (m.text ? '<div class="bubble">' + esc(m.text) + '</div>' : '');
-      if (m.img) { const im = wrap.querySelector('img'); im.src = m.img; im.onclick = () => call('viewPhoto', S.chatId, index); }
+      pics.forEach((src, k) => {
+        const im = document.createElement('img'); im.alt = 'page ' + (k + 1); if (src) im.src = src;
+        im.onclick = () => call('viewPhoto', S.chatId, index, k);
+        wrap.querySelector('.pics').appendChild(im);
+      });
     } else {
       wrap.className = 'msg ai' + (m.error ? ' err' : '');
       wrap.innerHTML = '<div class="card md"></div><div class="acts"></div>';
@@ -93,7 +123,12 @@
       const head = who ? '<div class="ai-label ' + (m.ai || '') + '"><i></i>' + esc(who)
         + (m.second ? ' · second opinion' : '') + '</div>' : '';
       if (m.error) card.innerHTML = head + '<p>⚠️ ' + esc(m.text) + '</p>';
-      else card.innerHTML = head + (m.note ? '<p class="ai-note">' + esc(m.note) + '</p>' : '') + PhysicsRender.render(m.text, false);
+      else card.innerHTML = head + (m.note ? '<p class="ai-note">' + esc(m.note) + '</p>' : '') + pdfCard(m) + PhysicsRender.render(m.text, false);
+      const pc = card.querySelector('.pdf-card');
+      if (pc) {
+        pc.querySelector('.open').onclick = () => call('openPdf', S.chatId, index, false);
+        pc.querySelector('.share').onclick = () => call('openPdf', S.chatId, index, true);
+      }
       addActs(wrap, m, index);
     }
     return wrap;
@@ -126,6 +161,12 @@
     }
     if (m.ai === 'gemini' || model.startsWith('gemini')) return 'Gemini';
     return '';
+  }
+  function pdfCard(m) {
+    if (!m.pdf) return '';
+    return '<div class="pdf-card"><span class="big">📝</span><div class="t"><b>Marked script'
+      + (m.score ? ': ' + esc(m.score) : '') + '</b>Red-ink marks on every page + marks grid</div>'
+      + '<button class="open">Open</button><button class="share">Share</button></div>';
   }
   function lastUserIndex() {
     for (let i = S.msgs.length - 1; i >= 0; i--) if (S.msgs[i].role === 'user') return i;
@@ -176,12 +217,13 @@
     if (S.busy) { call('stop'); return; }
     let text = (textOverride != null ? textOverride : $('#input').value).trim();
     if (!text && !S.attached) {
+      if (S.mode === 'check') { $('#photoSheet').hidden = false; return; }
       toast(S.mode === 'check' ? 'Add a photo of your solution first' : 'Type a question first');
       return;
     }
     if (!S.hasKey) { openSettings(); toast('Add your Gemini key first'); return; }
     if (S.mode === 'check' && !S.attached && text.length < 40) {
-      toast('Add a photo of your written solution (📷), or type your full solution');
+      toast('Add photos or a PDF of your written answers (📷), or type your full answer');
       return;
     }
     const ok = call('send', S.chatId || '', text, S.mode, S.mode === 'board' ? S.marks : 0);
@@ -223,11 +265,22 @@
       const last = $('#msgs').lastElementChild;
       if (last) last.scrollIntoView({ block: 'start' });
     },
-    onAttach(dataUrl) {
-      S.attached = true;
-      $('#attachImg').src = dataUrl; $('#attach').hidden = false;
+    /** all pages waiting to be sent, as a JSON list of thumbnails */
+    onAttach(json) {
+      const list = JSON.parse(json || '[]');
+      S.attached = list.length;
+      const box = $('#thumbs'); box.innerHTML = '';
+      list.forEach((src, k) => {
+        const d = document.createElement('div'); d.className = 'th';
+        d.innerHTML = '<img alt=""><b>' + (k + 1) + '</b><button aria-label="Remove page">✕</button>';
+        if (src) d.querySelector('img').src = src;
+        d.querySelector('button').onclick = () => call('removeAttach', k);
+        box.appendChild(d);
+      });
+      $('#attachCount').textContent = list.length === 1 ? '1 page' : list.length + ' pages';
+      $('#attach').hidden = list.length === 0;
       $('#photoSheet').hidden = true;
-      $('#input').focus();
+      if (list.length) box.scrollLeft = box.scrollWidth;
     },
     onVoice(text) {
       $('#micBtn').classList.remove('listening');
@@ -308,13 +361,23 @@
   function setMode(m, quiet) {
     S.mode = m;
     $$('.mode').forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
+    const on = document.querySelector('.mode.on');
+    if (on) on.scrollIntoView({ inline: 'nearest', block: 'nearest' });
     $('#marksRow').hidden = m !== 'board';
-    $('#chapters').hidden = !(m === 'quiz' && !quizRunning());
+    $('#chapters').hidden = !((m === 'quiz' || m === 'teach') && !modeRunning(m));
     $('#input').placeholder = PLACE[m];
     if (m === 'check' && !S.attached && !quiet) $('#photoSheet').hidden = false;
   }
-  function quizRunning() {
-    return S.msgs.some((x) => x.role === 'user' && x.mode === 'quiz');
+  function modeRunning(m) {
+    return S.msgs.some((x) => x.role === 'user' && x.mode === m);
+  }
+  function fillTopics() {
+    const chips = $('#chapters'); chips.innerHTML = '';
+    (TOPICS[S.settings.level] || SCHOOL).forEach((c) => {
+      const b = document.createElement('button'); b.className = 'chap'; b.textContent = c;
+      b.onclick = () => send(S.mode === 'teach' ? 'Teach me ' + c + '.' : 'Quiz me on ' + c + '.');
+      chips.appendChild(b);
+    });
   }
   function setMarks(n) {
     S.marks = n;
@@ -348,7 +411,7 @@
   function closeSettings() { $('#settings').hidden = true; refreshReady(); noKeyBanner(); }
 
   function clearAttachUi() {
-    S.attached = false; $('#attach').hidden = true; $('#attachImg').removeAttribute('src');
+    S.attached = 0; $('#attach').hidden = true; $('#thumbs').innerHTML = '';
   }
 
   function autoGrow() {
@@ -363,12 +426,6 @@
     S.keys = { claude: !!st.hasClaude, gemini: !!st.hasGemini };
     applyLook();
 
-    const chips = $('#chapters');
-    CHAPTERS.forEach((c) => {
-      const b = document.createElement('button'); b.className = 'chap'; b.textContent = c;
-      b.onclick = () => send('Quiz me on ' + c + '.');
-      chips.appendChild(b);
-    });
 
     $('#menuBtn').onclick = showChats;
     $('#newBtn').onclick = newChat; $('#newBtn2').onclick = newChat;
@@ -377,12 +434,14 @@
     $('#camBtn').onclick = () => { $('#photoSheet').hidden = false; };
     $('#takePhoto').onclick = () => { $('#photoSheet').hidden = true; call('attach', 'camera'); };
     $('#pickPhoto').onclick = () => { $('#photoSheet').hidden = true; call('attach', 'gallery'); };
+    $('#pickPdf').onclick = () => { $('#photoSheet').hidden = true; call('attach', 'pdf'); };
+    $('#checkStarter').onclick = () => { setMode('check', true); $('#photoSheet').hidden = false; };
     $('#attachX').onclick = () => { call('clearAttach'); clearAttachUi(); };
     $('#micBtn').onclick = () => { $('#micBtn').classList.add('listening'); call('voice', S.settings.lang); };
     $('#input').addEventListener('input', autoGrow);
     $$('.mode').forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
     $$('.mk').forEach((b) => { b.onclick = () => setMarks(+b.dataset.m); });
-    $$('.starter').forEach((b) => {
+    $$('.starter[data-q]').forEach((b) => {
       b.onclick = () => {
         setMode(b.dataset.mode, true);
         if (b.dataset.marks) setMarks(+b.dataset.marks);

@@ -17,7 +17,7 @@ import java.util.List;
  * Not exported: other apps only get access to a single file, for a moment, when we hand it to them.
  *
  *   content://com.shivarghya.physics.photos/capture.jpg          (camera writes here)
- *   content://com.shivarghya.physics.photos/img/<chat>/<p123.jpg> (read only)
+ *   content://com.shivarghya.physics.photos/img/<chat>/<p123_0.jpg or m123.pdf> (read only)
  */
 public final class PhotoProvider extends ContentProvider {
     static final String AUTHORITY = "com.shivarghya.physics.photos";
@@ -48,7 +48,7 @@ public final class PhotoProvider extends ContentProvider {
         return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
     }
 
-    @Override public String getType(Uri uri) { return "image/jpeg"; }
+    @Override public String getType(Uri uri) { return uri.getPath() != null && uri.getPath().endsWith(".pdf") ? "application/pdf" : "image/jpeg"; }
 
     @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sort) {

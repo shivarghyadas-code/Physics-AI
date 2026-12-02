@@ -39,8 +39,8 @@ import java.util.concurrent.Executors;
  * This class is the bridge: Gemini calls, photos, voice, and saving chats on the phone.
  */
 public final class MainActivity extends Activity {
-    private static final int REQ_CAMERA = 1, REQ_GALLERY = 2, REQ_VOICE = 3;
-    private static final int MAX_TURNS = 24, MAX_PHOTOS_SENT = 3;
+    private static final int REQ_CAMERA = 1, REQ_GALLERY = 2, REQ_VOICE = 3, REQ_PDF = 4;
+    private static final int MAX_TURNS = 24, MAX_OLD_PHOTOS = 3, MAX_PAGES = 16;
 
     private WebView web;
     private Store store;
@@ -109,11 +109,16 @@ public final class MainActivity extends Activity {
         if (Intent.ACTION_PROCESS_TEXT.equals(a)) {
             CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
             if (t != null) js("App.setInput(" + q(t.toString()) + ")");
+        } else if (Intent.ACTION_SEND_MULTIPLE.equals(a)) {
+            ArrayList<Uri> us = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (us != null) loadPhotos(us);
         } else if (Intent.ACTION_SEND.equals(a)) {
             String type = i.getType();
+            Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM);
             if (type != null && type.startsWith("image/")) {
-                Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM);
-                if (u != null) loadPhoto(u);
+                if (u != null) loadPhotos(java.util.Collections.singletonList(u));
+            } else if ("application/pdf".equals(type)) {
+                if (u != null) loadPdf(u);
             } else {
                 String t = i.getStringExtra(Intent.EXTRA_TEXT);
                 if (t != null) js("App.setInput(" + q(t) + ")");
@@ -163,34 +168,114 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private File pendingPhoto() { return new File(getCacheDir(), "pending.jpg"); }
-    private File pendingThumb() { return new File(getCacheDir(), "pending_t.jpg"); }
+    // ------------------------------------------------------------------ photos waiting to be sent (a0.jpg, a1.jpg …)
 
-    private void clearPending() {
+    private File pendingDir() {
+        File d = new File(getCacheDir(), "pending");
         //noinspection ResultOfMethodCallIgnored
-        pendingPhoto().delete();
-        //noinspection ResultOfMethodCallIgnored
-        pendingThumb().delete();
+        d.mkdirs();
+        return d;
     }
 
-    private void loadPhoto(Uri uri) {
-        photos.execute(() -> {
+    /** Pending page photos in order. */
+    private List<File> pending() {
+        File[] fs = pendingDir().listFiles((d, n) -> n.matches("a[0-9]+\\.jpg"));
+        List<File> out = new ArrayList<>();
+        if (fs != null) java.util.Collections.addAll(out, fs);
+        java.util.Collections.sort(out, (x, y) -> Integer.compare(num(x), num(y)));
+        return out;
+    }
+
+    private static int num(File f) {
+        try {
+            return Integer.parseInt(f.getName().replaceAll("[^0-9]", ""));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private static File thumbOf(File photo) { return new File(photo.getParentFile(), photo.getName().replace(".jpg", "_t.jpg")); }
+
+    private List<String> nextNames(int count) {
+        int next = 0;
+        for (File f : pending()) next = Math.max(next, num(f) + 1);
+        List<String> names = new ArrayList<>();
+        for (int i = 0; i < count; i++) names.add("a" + (next + i));
+        return names;
+    }
+
+    private void clearPending() {
+        File[] fs = pendingDir().listFiles();
+        if (fs != null) for (File f : fs) {
+            //noinspection ResultOfMethodCallIgnored
+            f.delete();
+        }
+    }
+
+    /** Sends all pending thumbnails to the screen. */
+    private void showPending() {
+        JSONArray a = new JSONArray();
+        for (File f : pending()) {
+            File t = thumbOf(f);
             try {
-                byte[] t = Photos.prepare(getContentResolver(), uri, pendingPhoto(), pendingThumb());
-                js("App.onAttach(" + q("data:image/jpeg;base64," + Base64.encodeToString(t, Base64.NO_WRAP)) + ")");
+                a.put(t.exists() ? "data:image/jpeg;base64," + Base64.encodeToString(Chats.readAll(t), Base64.NO_WRAP) : "");
+            } catch (java.io.IOException e) {
+                a.put("");
+            }
+        }
+        js("App.onAttach(" + q(a.toString()) + ")");
+    }
+
+    private void loadPhotos(List<Uri> uris) {
+        photos.execute(() -> {
+            int room = MAX_PAGES - pending().size();
+            if (room <= 0) { toast("You can add up to " + MAX_PAGES + " pages at a time."); return; }
+            List<String> names = nextNames(Math.min(room, uris.size()));
+            int ok = 0;
+            for (int i = 0; i < names.size(); i++) {
+                File photo = new File(pendingDir(), names.get(i) + ".jpg");
+                try {
+                    Photos.prepare(getContentResolver(), uris.get(i), photo, thumbOf(photo));
+                    ok++;
+                } catch (Exception e) {
+                    //noinspection ResultOfMethodCallIgnored
+                    photo.delete();
+                    toast(e.getMessage() == null ? "Could not open that photo." : e.getMessage());
+                } catch (OutOfMemoryError e) {
+                    //noinspection ResultOfMethodCallIgnored
+                    photo.delete();
+                    toast("That photo is too big. Try another one.");
+                }
+            }
+            if (uris.size() > names.size()) toast("Only " + MAX_PAGES + " pages can be sent at a time.");
+            if (ok > 0) showPending();
+        });
+    }
+
+    private void loadPdf(Uri uri) {
+        photos.execute(() -> {
+            File copy = new File(getCacheDir(), "in.pdf");
+            try {
+                int room = MAX_PAGES - pending().size();
+                if (room <= 0) { toast("You can add up to " + MAX_PAGES + " pages at a time."); return; }
+                Photos.copyPdf(getContentResolver(), uri, copy);
+                List<byte[]> made = Photos.pdfPages(copy, pendingDir(), nextNames(room));
+                if (made.isEmpty()) toast("That PDF has no pages.");
+                else showPending();
             } catch (Exception e) {
-                clearPending();
-                toast(e.getMessage() == null ? "Could not open that photo." : e.getMessage());
+                toast(e.getMessage() == null ? "Could not open that PDF." : e.getMessage());
             } catch (OutOfMemoryError e) {
-                clearPending();
-                toast("That photo is too big. Try another one.");
+                toast("That PDF is too big. Try sending fewer pages.");
+            } finally {
+                //noinspection ResultOfMethodCallIgnored
+                copy.delete();
             }
         });
     }
 
     // ------------------------------------------------------------------ asking Gemini
 
-    private static final String[] MODES = {"ask", "board", "quiz", "check"};
+    private static final String[] MODES = {"ask", "teach", "board", "quiz", "check"};
 
     private static String validMode(String m) {
         for (String x : MODES) if (x.equals(m)) return m;
@@ -198,16 +283,22 @@ public final class MainActivity extends Activity {
     }
 
     /** Builds the conversation for Gemini from the saved chat. */
-    private JSONArray contents(JSONObject chat) throws JSONException, IOException {
+    private JSONArray contents(JSONObject chat) throws JSONException, java.io.IOException {
         JSONArray ms = chat.getJSONArray("messages");
         String id = chat.getString("id"), level = store.get("level");
         int start = Math.max(0, ms.length() - MAX_TURNS);
-        // photos: only the most recent few are sent again, to keep it fast
-        int photosLeft = MAX_PHOTOS_SENT;
-        boolean[] sendPhoto = new boolean[ms.length()];
+        // photos: all pages of the newest question, plus a few older ones, to keep it fast
+        int lastUser = -1;
         for (int i = ms.length() - 1; i >= start; i--) {
-            JSONObject m = ms.getJSONObject(i);
-            if (!m.optString("img").isEmpty() && photosLeft > 0) { sendPhoto[i] = true; photosLeft--; }
+            if ("user".equals(ms.getJSONObject(i).optString("role"))) { lastUser = i; break; }
+        }
+        int oldLeft = MAX_OLD_PHOTOS;
+        java.util.Map<Integer, Integer> photosFor = new java.util.HashMap<>();
+        for (int i = ms.length() - 1; i >= start; i--) {
+            int n = Chats.imgs(ms.getJSONObject(i)).size();
+            if (n == 0) continue;
+            if (i == lastUser) photosFor.put(i, n);
+            else { int k = Math.min(n, oldLeft); photosFor.put(i, k); oldLeft -= k; }
         }
 
         JSONArray out = new JSONArray();
@@ -224,10 +315,12 @@ public final class MainActivity extends Activity {
                 lastRole = role;
             }
             if (role.equals("user")) {
-                String img = m.optString("img");
-                if (!img.isEmpty()) {
-                    File f = chats.image(id, img);
-                    if (sendPhoto[i] && f != null) {
+                List<String> names = Chats.imgs(m);
+                int send = photosFor.containsKey(i) ? photosFor.get(i) : 0;
+                for (int k = 0; k < names.size(); k++) {
+                    File f = chats.image(id, names.get(k));
+                    if (k < send && f != null) {
+                        if (names.size() > 1) parts.put(new JSONObject().put("text", "Photo " + (k + 1) + ":"));
                         parts.put(new JSONObject().put("inlineData", new JSONObject().put("mimeType", "image/jpeg")
                                 .put("data", Base64.encodeToString(Chats.readAll(f), Base64.NO_WRAP))));
                     } else {
@@ -239,9 +332,10 @@ public final class MainActivity extends Activity {
                 if (text.isEmpty()) {
                     text = "check".equals(mode) ? "Check my solution in the photo."
                             : "quiz".equals(mode) ? "Quiz me on the topic in the photo."
+                            : "teach".equals(mode) ? "Teach me the topic in the photo."
                             : "Solve or explain the physics question in the photo.";
                 }
-                String note = Tutor.modeNote(mode, m.optInt("marks"), level);
+                String note = Tutor.modeNote(mode, m.optInt("marks"), level, names.size());
                 parts.put(new JSONObject().put("text", note.isEmpty() ? text : text + "\n\n" + note));
             } else {
                 String t = m.optString("text");
@@ -250,6 +344,43 @@ public final class MainActivity extends Activity {
             }
         }
         return out;
+    }
+
+    /** In "Check my work" with photos: draw the red-ink marks on the pages and save the PDF. */
+    private void markScript(JSONObject chat, JSONObject reply, StringBuilder notes) {
+        try {
+            JSONArray ms = chat.getJSONArray("messages");
+            JSONObject q = null;
+            for (int i = ms.length() - 1; i >= 0; i--) {
+                if ("user".equals(ms.getJSONObject(i).optString("role"))) { q = ms.getJSONObject(i); break; }
+            }
+            if (q == null || !"check".equals(q.optString("mode"))) return;
+            List<String> names = Chats.imgs(q);
+            if (names.isEmpty()) return;
+            String id = chat.getString("id");
+            List<File> pages = new ArrayList<>();
+            for (String n : names) {
+                File f = chats.image(id, n);
+                if (f != null) pages.add(f);
+            }
+            JSONObject marks = Markup.parse(reply.optString("text"));
+            if (marks != null) toast("Marking your script in red ink…");
+            if (marks == null) {
+                if (notes.length() > 0) notes.append(' ');
+                notes.append("(The red-ink marked script could not be drawn this time. Tap Try again for it.)");
+                return;
+            }
+            String pdf = "m" + System.currentTimeMillis() + ".pdf";
+            File out = new File(chats.imageDir(id), pdf);
+            if (Markup.makePdf(marks, pages, out, Chats.title(q.optString("text")))) {
+                reply.put("pdf", pdf);
+                JSONObject t = marks.optJSONObject("total");
+                if (t != null) reply.put("score", Markup.num(t.opt("got")) + "/" + Markup.num(t.opt("max")));
+            }
+        } catch (Exception | OutOfMemoryError e) {
+            if (notes.length() > 0) notes.append(' ');
+            notes.append("(Could not draw the red-ink marked script: ").append(e.getMessage()).append(")");
+        }
     }
 
     private static String aiName(String ai) { return "claude".equals(ai) ? "Claude" : "Gemini"; }
@@ -298,6 +429,7 @@ public final class MainActivity extends Activity {
                         String[] r = claude ? Claude.answer(store, sys, conv, call, l) : Gemini.answer(store, sys, conv, call, l);
                         reply.put("role", "model").put("text", r[0]).put("model", r[1]).put("ai", ai);
                         if (second) reply.put("second", true);
+                        markScript(forAi, reply, notes);
                         if (notes.length() > 0) reply.put("note", notes.toString());
                         break;
                     } catch (Gemini.Cancelled e) {
@@ -437,16 +569,24 @@ public final class MainActivity extends Activity {
             try {
                 JSONObject m = new JSONObject().put("role", "user").put("text", t).put("mode", validMode(mode))
                         .put("marks", Math.max(0, Math.min(10, marks))).put("time", System.currentTimeMillis());
-                File p = pendingPhoto(), pt = pendingThumb();
-                if (p.exists() && pt.exists()) {
-                    String name = "p" + System.currentTimeMillis() + ".jpg";
+                List<File> pend = pending();
+                JSONArray imgs = new JSONArray();
+                if (!pend.isEmpty()) {
+                    long stamp = System.currentTimeMillis();
                     File dir = chats.imageDir(id);
-                    if (p.renameTo(new File(dir, name)) && pt.renameTo(new File(dir, name.replace(".jpg", "_t.jpg")))) {
-                        m.put("img", name);
+                    for (int k = 0; k < pend.size(); k++) {
+                        String name = "p" + stamp + "_" + k + ".jpg";
+                        File ph = pend.get(k), th = thumbOf(ph);
+                        if (ph.renameTo(new File(dir, name))) {
+                            //noinspection ResultOfMethodCallIgnored
+                            th.renameTo(new File(dir, name.replace(".jpg", "_t.jpg")));
+                            imgs.put(name);
+                        }
                     }
+                    if (imgs.length() > 0) m.put("imgs", imgs);
                 }
                 clearPending();
-                if (t.isEmpty() && m.optString("img").isEmpty()) return false;
+                if (t.isEmpty() && imgs.length() == 0) return false;
                 chat.getJSONArray("messages").put(m);
                 if (chat.optString("title").isEmpty()) {
                     chat.put("title", t.isEmpty() ? "Photo question" : Chats.title(t));
@@ -528,23 +668,72 @@ public final class MainActivity extends Activity {
                         i.setClipData(ClipData.newRawUri("photo", out));
                         i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
                         startActivityForResult(i, REQ_CAMERA);
+                    } else if ("pdf".equals(source)) {
+                        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf")
+                                .addCategory(Intent.CATEGORY_OPENABLE);
+                        startActivityForResult(i, REQ_PDF);
                     } else {
                         Intent i;
                         if (Build.VERSION.SDK_INT >= 33) {
-                            i = new Intent(MediaStore.ACTION_PICK_IMAGES);
+                            i = new Intent(MediaStore.ACTION_PICK_IMAGES)
+                                    .putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, MAX_PAGES);
                         } else {
-                            i = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+                            i = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
+                                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                         }
                         startActivityForResult(i, REQ_GALLERY);
                     }
                 } catch (ActivityNotFoundException e) {
-                    toast("camera".equals(source) ? "No camera app found." : "No gallery app found.");
+                    toast("camera".equals(source) ? "No camera app found." : "pdf".equals(source)
+                            ? "No file picker found." : "No gallery app found.");
                 }
             });
         }
 
         @JavascriptInterface
-        public void clearAttach() { clearPending(); }
+        public void clearAttach() { photos.execute(MainActivity.this::clearPending); }
+
+        @JavascriptInterface
+        public void removeAttach(int index) {
+            photos.execute(() -> {
+                List<File> p = pending();
+                if (index >= 0 && index < p.size()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    thumbOf(p.get(index)).delete();
+                    //noinspection ResultOfMethodCallIgnored
+                    p.get(index).delete();
+                }
+                showPending();
+            });
+        }
+
+        /** Opens the red-ink marked script with the phone's PDF viewer, or shares it. */
+        @JavascriptInterface
+        public void openPdf(String chatId, int index, boolean share) {
+            JSONObject c = chats.load(chatId);
+            JSONArray ms = c == null ? null : c.optJSONArray("messages");
+            JSONObject m = ms == null ? null : ms.optJSONObject(index);
+            String name = m == null ? "" : m.optString("pdf");
+            if (chats.image(chatId, name) == null) { toast("The marked script was not found."); return; }
+            Uri u = PhotoProvider.imageUri(chatId, name);
+            Intent i;
+            if (share) {
+                i = Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("application/pdf")
+                        .putExtra(Intent.EXTRA_STREAM, u).setClipData(ClipData.newRawUri("script", u))
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share marked script");
+            } else {
+                i = new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/pdf")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
+            final Intent go = i;
+            main.post(() -> {
+                try {
+                    startActivity(go);
+                } catch (ActivityNotFoundException e) {
+                    toast("No PDF viewer found. Install Google Drive or a PDF reader.");
+                }
+            });
+        }
 
         @JavascriptInterface
         public void voice(String lang) {
@@ -563,11 +752,12 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void viewPhoto(String chatId, int index) {
+        public void viewPhoto(String chatId, int index, int page) {
             JSONObject c = chats.load(chatId);
             if (c == null) return;
             JSONObject m = c.optJSONArray("messages") == null ? null : c.optJSONArray("messages").optJSONObject(index);
-            String name = m == null ? "" : m.optString("img");
+            List<String> names = m == null ? new ArrayList<>() : Chats.imgs(m);
+            String name = page >= 0 && page < names.size() ? names.get(page) : "";
             if (chats.image(chatId, name) == null) return;
             Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(PhotoProvider.imageUri(chatId, name), "image/jpeg")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -618,11 +808,17 @@ public final class MainActivity extends Activity {
         if (res != RESULT_OK) return;
         if (req == REQ_CAMERA) {
             File f = PhotoProvider.captureFile(this);
-            if (f.exists() && f.length() > 0) loadPhoto(Uri.fromFile(f));
-            else if (data != null && data.getData() != null) loadPhoto(data.getData());
+            if (f.exists() && f.length() > 0) loadPhotos(java.util.Collections.singletonList(Uri.fromFile(f)));
+            else if (data != null && data.getData() != null) loadPhotos(java.util.Collections.singletonList(data.getData()));
             else toast("The camera did not return a photo. Try again.");
-        } else if (req == REQ_GALLERY && data != null && data.getData() != null) {
-            loadPhoto(data.getData());
+        } else if (req == REQ_GALLERY && data != null) {
+            List<Uri> us = new ArrayList<>();
+            ClipData cd = data.getClipData();
+            if (cd != null) for (int k = 0; k < cd.getItemCount(); k++) us.add(cd.getItemAt(k).getUri());
+            else if (data.getData() != null) us.add(data.getData());
+            if (!us.isEmpty()) loadPhotos(us);
+        } else if (req == REQ_PDF && data != null && data.getData() != null) {
+            loadPdf(data.getData());
         }
     }
 

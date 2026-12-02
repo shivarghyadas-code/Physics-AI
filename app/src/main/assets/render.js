@@ -45,6 +45,9 @@
     let text = String(md || '');
     const svgs = [], maths = [];
 
+    // 0. the hidden ```marks block (positions for the red-ink marking) is for the app, not for reading
+    text = text.replace(/```marks[\s\S]*?(```|$)/g, '');
+
     // 1. ```svg diagrams (a half-written one at the end is shown as "drawing…")
     text = text.replace(/```\s*(?:svg|xml|html)?\s*\n?(\s*<svg[\s\S]*?<\/svg>)\s*```/gi, (_, s) => {
       svgs.push(s);
