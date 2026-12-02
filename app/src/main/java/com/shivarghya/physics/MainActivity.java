@@ -28,6 +28,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -197,7 +198,7 @@ public final class MainActivity extends Activity {
     }
 
     /** Builds the conversation for Gemini from the saved chat. */
-    private JSONArray contents(JSONObject chat) throws JSONException {
+    private JSONArray contents(JSONObject chat) throws JSONException, IOException {
         JSONArray ms = chat.getJSONArray("messages");
         String id = chat.getString("id"), level = store.get("level");
         int start = Math.max(0, ms.length() - MAX_TURNS);
