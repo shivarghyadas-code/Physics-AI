@@ -24,6 +24,7 @@ public final class PhotoProvider extends ContentProvider {
 
     static Uri captureUri() { return Uri.parse("content://" + AUTHORITY + "/capture.jpg"); }
     static Uri imageUri(String chat, String name) { return Uri.parse("content://" + AUTHORITY + "/img/" + chat + "/" + name); }
+    static Uri bookUri(String id) { return Uri.parse("content://" + AUTHORITY + "/book/" + id + "/book.pdf"); }
     static File captureFile(android.content.Context c) { return new File(c.getCacheDir(), "capture.jpg"); }
 
     @Override public boolean onCreate() { return true; }
@@ -32,6 +33,10 @@ public final class PhotoProvider extends ContentProvider {
         List<String> seg = uri.getPathSegments();
         if (seg.size() == 1 && "capture.jpg".equals(seg.get(0))) return captureFile(getContext());
         if (seg.size() == 3 && "img".equals(seg.get(0))) return new Chats(getContext()).image(seg.get(1), seg.get(2));
+        if (seg.size() == 3 && "book".equals(seg.get(0)) && Books.validId(seg.get(1)) && "book.pdf".equals(seg.get(2))) {
+            File f = new Books(getContext()).pdf(seg.get(1));
+            return f.exists() ? f : null;
+        }
         return null;
     }
 

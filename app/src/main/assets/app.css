@@ -222,3 +222,23 @@ html.dark .pdf-card { background: #2a1616; color: #ff8a80; border-color: #ff5252
 .pdf-card .t { flex: 1; font-size: .9em; }
 .pdf-card .t b { display: block; font-size: 1.05em; }
 .pdf-card button { font-weight: 700; font-size: .85em; border: 1.5px solid currentColor; border-radius: 14px; padding: 5px 10px; }
+.books-btn { display: flex; align-items: center; gap: 12px; margin: 8px; padding: 12px; border-radius: 14px;
+  background: var(--brand-soft); text-align: left; font-size: 1.3em; }
+.books-btn span { display: flex; flex-direction: column; font-size: .72em; }
+.books-btn small { color: var(--muted); font-size: .85em; }
+.bar-out { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin: 10px 0 4px; }
+.bar-in { height: 100%; width: 0; background: var(--brand); transition: width .2s; }
+#bookProgText { font-size: .82em; color: var(--muted); }
+.book { display: flex; align-items: center; gap: 12px; }
+.book .ic { font-size: 1.8em; }
+.book .t { flex: 1; min-width: 0; }
+.book .t b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.book .t span { font-size: .78em; color: var(--muted); }
+.book .acts2 { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+.acts2 .pill.danger { margin-top: 0; }
+.book-banner { max-width: 760px; margin: 0 auto 12px; display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  border-radius: 14px; background: var(--brand-soft); font-size: .88em; }
+.book-banner .t { flex: 1; min-width: 0; }
+.book-banner b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.book-banner small { color: var(--muted); }
+.book-banner button { color: var(--brand); font-weight: 700; font-size: .9em; }

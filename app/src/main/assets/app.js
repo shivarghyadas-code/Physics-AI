@@ -44,7 +44,7 @@
   const S = {
     chatId: '', msgs: [], mode: 'ask', marks: 3, attached: 0, busy: false,
     settings: { lang: 'en', level: 'board', theme: 'light', size: 'm', ai: 'gemini', cmodel: 'sonnet', first: 'claude' }, hasKey: false,
-    keys: { claude: false, gemini: false },
+    keys: { claude: false, gemini: false }, book: null,
     liveEl: null, liveText: '', raf: 0
   };
 
@@ -107,7 +107,10 @@
       const tag = MODE_TAG[m.mode] ? MODE_TAG[m.mode] + (m.mode === 'board' && m.marks ? ' · ' + m.marks + ' marks' : '') : '';
       const pics = m.imgs || (m.img ? [m.img] : []);
       const pages = pics.length > 1 ? ' · ' + pics.length + ' pages' : '';
-      wrap.innerHTML = (tag || pages ? '<div class="tag">' + esc((tag || 'Photos') + pages) + '</div>' : '')
+      const bp = Array.isArray(m.pages) ? (m.pages.length ? '📚 book p. ' + m.pages.slice().sort((a, b) => a - b).join(', ')
+        : '📚 no matching pages in the book') : '';
+      const tagText = [tag ? tag + pages : (pages ? 'Photos' + pages : ''), bp].filter(Boolean).join(' · ');
+      wrap.innerHTML = (tagText ? '<div class="tag">' + esc(tagText) + '</div>' : '')
         + (pics.length ? '<div class="pics' + (pics.length === 1 ? ' one' : '') + '"></div>' : '')
         + (m.text ? '<div class="bubble">' + esc(m.text) + '</div>' : '');
       pics.forEach((src, k) => {
@@ -173,10 +176,23 @@
     return -1;
   }
 
+  function bookBanner() {
+    const old = $('.book-banner'); if (old) old.remove();
+    $('#input').placeholder = S.book ? 'Ask from this book…' : PLACE[S.mode];
+    if (!S.book) return;
+    const b = document.createElement('div'); b.className = 'book-banner';
+    b.innerHTML = '<span>📚</span><div class="t"><b></b><small>Asking from this book. Say "page 45" to use exact pages.</small></div>'
+      + '<button>Open</button>';
+    b.querySelector('b').textContent = S.book.name;
+    b.querySelector('button').onclick = () => call('openBook', S.book.id);
+    $('#msgs').parentNode.insertBefore(b, $('#msgs'));
+  }
+
   function renderAll() {
+    bookBanner();
     const box = $('#msgs'); box.innerHTML = '';
     S.msgs.forEach((m, i) => box.appendChild(msgEl(m, i)));
-    $('#welcome').hidden = S.msgs.length > 0;
+    $('#welcome').hidden = S.msgs.length > 0 || !!S.book;
     noKeyBanner();
     scrollDown(true);
   }
@@ -226,7 +242,7 @@
       toast('Add photos or a PDF of your written answers (📷), or type your full answer');
       return;
     }
-    const ok = call('send', S.chatId || '', text, S.mode, S.mode === 'board' ? S.marks : 0);
+    const ok = call('send', S.chatId || '', text, S.mode, S.mode === 'board' ? S.marks : 0, S.book ? S.book.id : '');
     if (ok === false) return;
     $('#input').value = ''; autoGrow();
     clearAttachUi();
@@ -302,6 +318,7 @@
     back() {
       // Android back button. Return true if we handled it.
       if (!$('#settings').hidden) { closeSettings(); return true; }
+      if (!$('#booksPage').hidden) { $('#booksPage').hidden = true; return true; }
       if (!$('#drawer').hidden) { $('#drawer').hidden = true; return true; }
       if (!$('#photoSheet').hidden) { $('#photoSheet').hidden = true; return true; }
       if (S.msgs.length && !S.busy) { newChat(); return true; }
@@ -310,9 +327,10 @@
   };
 
   // ------------------------------------------------------------------ chats
-  function newChat() {
+  function newChat(book) {
     if (S.busy) call('stop');
-    S.chatId = ''; S.msgs = [];
+    S.chatId = ''; S.msgs = []; S.book = book && book.id ? book : null;
+    $('#booksPage').hidden = true;
     renderAll(); $('#drawer').hidden = true;
     setMode('ask');
   }
@@ -320,6 +338,7 @@
     const j = call('openChat', id); if (!j) return;
     const c = JSON.parse(j);
     S.chatId = c.id; S.msgs = c.messages || [];
+    S.book = c.book ? { id: c.book, name: c.bookName || 'Book' } : null;
     const lastUser = [...S.msgs].reverse().find((m) => m.role === 'user');
     setMode(lastUser && lastUser.mode ? lastUser.mode : 'ask', true);
     if (lastUser && lastUser.marks) setMarks(lastUser.marks);
@@ -333,7 +352,7 @@
       const row = document.createElement('div');
       row.className = 'chat-item' + (c.id === S.chatId ? ' on' : '');
       row.innerHTML = '<div class="t"><b></b><span></span></div><button class="del" aria-label="Delete">✕</button>';
-      row.querySelector('b').textContent = c.title || 'Photo question';
+      row.querySelector('b').textContent = (c.book ? '📚 ' : '') + (c.title || 'Photo question');
       row.querySelector('span').textContent = when(c.time) + (c.count ? ' · ' + c.count + ' messages' : '');
       row.querySelector('.t').onclick = () => openChat(c.id);
       row.querySelector('.del').onclick = (e) => {
@@ -365,7 +384,7 @@
     if (on) on.scrollIntoView({ inline: 'nearest', block: 'nearest' });
     $('#marksRow').hidden = m !== 'board';
     $('#chapters').hidden = !((m === 'quiz' || m === 'teach') && !modeRunning(m));
-    $('#input').placeholder = PLACE[m];
+    $('#input').placeholder = S.book ? 'Ask from this book…' : PLACE[m];
     if (m === 'check' && !S.attached && !quiet) $('#photoSheet').hidden = false;
   }
   function modeRunning(m) {
@@ -383,6 +402,51 @@
     S.marks = n;
     $$('.mk').forEach((b) => b.classList.toggle('on', +b.dataset.m === n));
   }
+
+  // ------------------------------------------------------------------ My Books
+  function size(n) {
+    if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+    return Math.max(1, Math.round(n / 1024)) + ' KB';
+  }
+  function openBooks() {
+    $('#drawer').hidden = true;
+    renderBooks(call('listBooks') || '[]');
+    $('#booksPage').hidden = false;
+  }
+  function renderBooks(json) {
+    const list = JSON.parse(json || '[]');
+    const box = $('#bookList'); box.innerHTML = '';
+    if (!list.length) box.innerHTML = '<p class="small center">No books yet.</p>';
+    list.forEach((b) => {
+      const c = document.createElement('section'); c.className = 'card';
+      const status = b.indexing ? 'Reading pages… ' + (b.done || 0) + '/' + b.pages
+        : b.text ? 'Searchable' : 'Scanned: mention page numbers';
+      c.innerHTML = '<div class="book"><span class="ic">📘</span><div class="t"><b></b><span></span></div></div>'
+        + '<div class="acts2"><button class="pill primary ask">Ask from this book</button>'
+        + '<button class="pill open">Open PDF</button><button class="pill danger del" aria-label="Delete">🗑</button></div>';
+      c.querySelector('b').textContent = b.name;
+      c.querySelector('.t span').textContent = b.pages + ' pages · ' + size(b.size || 0) + ' · ' + status;
+      c.querySelector('.ask').onclick = () => { newChat({ id: b.id, name: b.name }); setMode('ask', true); $('#input').focus(); };
+      c.querySelector('.open').onclick = () => call('openBook', b.id);
+      const del = c.querySelector('.del');
+      del.onclick = () => {
+        if (!del.dataset.armed) { del.dataset.armed = '1'; del.textContent = 'Tap again to delete'; return; }
+        call('deleteBook', b.id);
+        if (S.book && S.book.id === b.id) newChat();
+      };
+      box.appendChild(c);
+    });
+  }
+  window.App.onBooks = (json) => renderBooks(json);
+  window.App.onBookProgress = (stage, pct) => {
+    const p = $('#bookProg'), btn = $('#addBook');
+    if (stage === 'done' || stage === 'error') { p.hidden = true; btn.disabled = false; btn.style.opacity = ''; return; }
+    p.hidden = false; btn.disabled = true; btn.style.opacity = '.5';
+    $('#bookBar').style.width = (pct < 0 ? 30 : pct) + '%';
+    $('#bookProgText').textContent = stage === 'copy' ? 'Saving the PDF on your phone… ' + (pct < 0 ? '' : pct + '%')
+      : stage === 'read' ? 'Reading the pages so I can search them… ' + pct + '%' : 'Opening…';
+  };
 
   // ------------------------------------------------------------------ settings page
   function keyCard(which) { return document.querySelector('.key-card[data-ai="' + which + '"]'); }
@@ -428,8 +492,10 @@
 
 
     $('#menuBtn').onclick = showChats;
-    $('#newBtn').onclick = newChat; $('#newBtn2').onclick = newChat;
+    $('#newBtn').onclick = () => newChat(); $('#newBtn2').onclick = () => newChat();
     $('#setBtn').onclick = openSettings;
+    $('#booksBtn').onclick = openBooks;
+    $('#addBook').onclick = () => call('addBook');
     $('#sendBtn').onclick = () => send();
     $('#camBtn').onclick = () => { $('#photoSheet').hidden = false; };
     $('#takePhoto').onclick = () => { $('#photoSheet').hidden = true; call('attach', 'camera'); };

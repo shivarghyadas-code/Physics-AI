@@ -10,6 +10,9 @@ A private physics teacher for an Android phone (made for an Oppo F31 Pro). It te
 - **Check my work**: add up to 16 photos or a PDF of your answer script. It marks it like a WBCHSE examiner (step-wise marks, partial credit,
   extra attempts, blank pages), takes ½ mark off for every spelling mistake, corrects every grammar mistake, and gives back a
   **red-ink marked PDF**: circles round mistakes, arrows to the corrections, marks in the margin and a marks grid on the front page.
+- **My Books**: upload PDFs up to 1 GB (textbooks, notes, question banks). They stay on the phone; each page's text is
+  read once (Android 15+), and for every question only the best-matching pages (or the pages you name, e.g. "page 45")
+  are sent to the AI, which cites page numbers. Scanned PDFs work when you name the pages.
 - Proper formulas (KaTeX) and labelled diagrams (ray diagrams, circuits, graphs) drawn in the answer.
 - **বাংলা** answers (formulas and terms stay in English), **WBCHSE Board** or **JEE Main** level, light/dark mode, three text sizes.
 - Share a question to the app from WhatsApp, Gallery or a PDF, or select text anywhere and pick **Physics AI**.

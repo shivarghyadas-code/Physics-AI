@@ -198,4 +198,17 @@ final class Tutor {
         s.append("]");
         return s.toString();
     }
+
+    /** Added when the question is asked from a book in "My Books". */
+    static String bookNote(String book, int pages) {
+        if (pages == 0) {
+            return "[BOOK: I am asking about my book \"" + book + "\", but no matching pages were found in it. Answer "
+                    + "from your own knowledge, and tell me which chapter or topic to look for in the book.]";
+        }
+        return "[BOOK: the pages above are from my book \"" + book + "\" (page numbers are the PDF's page numbers). "
+                + "Answer my question using these pages first: follow the book's method and notation, and cite pages "
+                + "like (p. 45). If the answer is not fully on these pages, say so briefly, then complete it from your "
+                + "own knowledge and mark that part \"(not from the book)\". If I asked for a question from these "
+                + "pages to be solved, solve exactly that question.]";
+    }
 }

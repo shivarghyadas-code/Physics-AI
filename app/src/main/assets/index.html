@@ -101,6 +101,7 @@
       <b>Your chats</b>
       <button class="pill" id="newBtn2">+ New chat</button>
     </div>
+    <button class="books-btn" id="booksBtn">📚 <span><b>My Books</b><small>Upload PDFs up to 1 GB and ask from them</small></span></button>
     <div id="chatList"></div>
     <p class="privacy">🔒 Chats are saved only on this phone.</p>
   </aside>
@@ -220,6 +221,31 @@
       <button class="pill danger" id="wipe">Delete all chats</button>
     </section>
     <p class="small center" id="version"></p>
+  </div>
+</div>
+
+<!-- My Books -->
+<div id="booksPage" class="page" hidden>
+  <header class="page-head">
+    <button class="icon" data-close aria-label="Back">
+      <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <b>My Books</b>
+  </header>
+  <div class="page-body">
+    <section class="card">
+      <h3>Add a book or notes</h3>
+      <p class="small">Any PDF up to 1 GB: textbooks (NCERT, HC Verma, Irodov, Griffiths…), coaching notes, question banks.
+        It stays only on your phone. When you ask, I find the matching pages and send just those to the AI.</p>
+      <button class="pill primary" id="addBook">+ Upload PDF (up to 1 GB)</button>
+      <div id="bookProg" hidden>
+        <div class="bar-out"><div class="bar-in" id="bookBar"></div></div>
+        <span id="bookProgText"></span>
+      </div>
+    </section>
+    <div id="bookList"></div>
+    <p class="small center">Tip: you can say "page 45" or "pages 45-50" in a question to use exact pages
+      (the page number your PDF viewer shows).</p>
   </div>
 </div>
 

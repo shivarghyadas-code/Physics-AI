@@ -39,12 +39,14 @@ import java.util.concurrent.Executors;
  * This class is the bridge: Gemini calls, photos, voice, and saving chats on the phone.
  */
 public final class MainActivity extends Activity {
-    private static final int REQ_CAMERA = 1, REQ_GALLERY = 2, REQ_VOICE = 3, REQ_PDF = 4;
+    private static final int REQ_CAMERA = 1, REQ_GALLERY = 2, REQ_VOICE = 3, REQ_PDF = 4, REQ_BOOK = 5;
     private static final int MAX_TURNS = 24, MAX_OLD_PHOTOS = 3, MAX_PAGES = 16;
 
     private WebView web;
     private Store store;
     private Chats chats;
+    private Books books;
+    private final ExecutorService bookWork = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private final ExecutorService photos = Executors.newSingleThreadExecutor();
@@ -60,6 +62,7 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         store = new Store(this);
         chats = new Chats(this);
+        books = new Books(this);
         boolean dark = "dark".equals(store.get("theme"));
 
         web = new WebView(this);
@@ -315,6 +318,14 @@ public final class MainActivity extends Activity {
                 lastRole = role;
             }
             if (role.equals("user")) {
+                JSONArray bookPages = m.optJSONArray("pages");
+                String bookId = chat.optString("book", "");
+                if (bookPages != null && Books.validId(bookId)) {
+                    if (i == lastUser) addBookPages(parts, bookId, bookPages);
+                    else if (bookPages.length() > 0) {
+                        parts.put(new JSONObject().put("text", "[Pages " + bookPages.join(", ") + " of my book were shown here earlier.]"));
+                    }
+                }
                 List<String> names = Chats.imgs(m);
                 int send = photosFor.containsKey(i) ? photosFor.get(i) : 0;
                 for (int k = 0; k < names.size(); k++) {
@@ -336,6 +347,10 @@ public final class MainActivity extends Activity {
                             : "Solve or explain the physics question in the photo.";
                 }
                 String note = Tutor.modeNote(mode, m.optInt("marks"), level, names.size());
+                if (bookPages != null && i == lastUser) {
+                    String bn = Tutor.bookNote(chat.optString("bookName", "my book"), bookPages.length());
+                    note = note.isEmpty() ? bn : bn + "\n" + note;
+                }
                 parts.put(new JSONObject().put("text", note.isEmpty() ? text : text + "\n\n" + note));
             } else {
                 String t = m.optString("text");
@@ -344,6 +359,29 @@ public final class MainActivity extends Activity {
             }
         }
         return out;
+    }
+
+    /** The text (and pictures) of the book pages chosen for this question. */
+    private void addBookPages(JSONArray parts, String bookId, JSONArray pages) throws JSONException {
+        JSONObject meta = books.meta(bookId);
+        if (meta == null || pages.length() == 0) return;
+        boolean hasText = meta.optBoolean("text");
+        List<Integer> nums = new ArrayList<>();
+        for (int k = 0; k < pages.length(); k++) nums.add(pages.getInt(k));
+        // pictures keep equations, diagrams and tables readable; scanned books only have pictures
+        int pics = hasText ? Math.min(Books.IMAGE_PAGES, nums.size()) : nums.size();
+        List<byte[]> imgs = books.images(bookId, nums.subList(0, pics));
+        for (int k = 0; k < nums.size(); k++) {
+            int pg = nums.get(k);
+            StringBuilder t = new StringBuilder("--- Book page ").append(pg).append(" ---");
+            if (hasText) t.append('\n').append(books.pageText(bookId, pg));
+            parts.put(new JSONObject().put("text", t.toString()));
+            byte[] img = k < imgs.size() ? imgs.get(k) : null;
+            if (img != null) {
+                parts.put(new JSONObject().put("inlineData", new JSONObject().put("mimeType", "image/jpeg")
+                        .put("data", Base64.encodeToString(img, Base64.NO_WRAP))));
+            }
+        }
     }
 
     /** In "Check my work" with photos: draw the red-ink marks on the pages and save the PDF. */
@@ -554,7 +592,7 @@ public final class MainActivity extends Activity {
 
         // ---------- asking
         @JavascriptInterface
-        public boolean send(String chatId, String text, String mode, int marks) {
+        public boolean send(String chatId, String text, String mode, int marks, String bookId) {
             if (current != null) return false;
             if (!store.ready()) {
                 toast("Add your " + ("both".equals(store.get("ai")) ? "Claude or Gemini" : aiName(store.get("ai")))
@@ -562,13 +600,41 @@ public final class MainActivity extends Activity {
                 return false;
             }
             JSONObject chat = Chats.validId(chatId) ? chats.load(chatId) : null;
-            if (chat == null) chat = chats.create();
+            if (chat == null) {
+                chat = chats.create();
+                JSONObject bm = Books.validId(bookId) ? books.meta(bookId) : null;
+                if (bm != null) {
+                    try { chat.put("book", bookId).put("bookName", bm.optString("name")); } catch (JSONException ignored) { }
+                }
+            }
             String id = chat.optString("id");
             String t = text == null ? "" : text.trim();
             if (t.length() > 8000) t = t.substring(0, 8000);
+            // asking from a book: find the pages to send
+            JSONArray bookPages = null;
+            String book = chat.optString("book", "");
+            if (Books.validId(book)) {
+                JSONObject bm = books.meta(book);
+                if (bm == null) {
+                    toast("That book was deleted from My Books.");
+                } else if (bm.optInt("done") < bm.optInt("pages") && bm.optBoolean("indexing")) {
+                    toast("Still reading the book. Try again in a moment.");
+                    return false;
+                } else {
+                    List<Integer> pg = books.pagesFor(book, t);
+                    if (pg.isEmpty() && !bm.optBoolean("text") && !"check".equals(mode)) {
+                        toast("This PDF is scanned, so I can't search inside it. Say the pages, e.g. \"page 45\" or "
+                                + "\"pages 45-50\" (the page number your PDF viewer shows).");
+                        return false;
+                    }
+                    bookPages = new JSONArray();
+                    for (int x : pg) bookPages.put(x);
+                }
+            }
             try {
                 JSONObject m = new JSONObject().put("role", "user").put("text", t).put("mode", validMode(mode))
                         .put("marks", Math.max(0, Math.min(10, marks))).put("time", System.currentTimeMillis());
+                if (bookPages != null) m.put("pages", bookPages);
                 List<File> pend = pending();
                 JSONArray imgs = new JSONArray();
                 if (!pend.isEmpty()) {
@@ -707,6 +773,46 @@ public final class MainActivity extends Activity {
             });
         }
 
+        // ---------- My Books
+        @JavascriptInterface
+        public String listBooks() { return books.list(); }
+
+        @JavascriptInterface
+        public void addBook() {
+            main.post(() -> {
+                try {
+                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf")
+                            .addCategory(Intent.CATEGORY_OPENABLE), REQ_BOOK);
+                } catch (ActivityNotFoundException e) {
+                    toast("No file picker found.");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void deleteBook(String id) {
+            bookWork.execute(() -> {
+                books.delete(id);
+                js("App.onBooks(" + q(books.list()) + ")");
+            });
+        }
+
+        /** Opens the book itself in the phone's PDF viewer, at the start. */
+        @JavascriptInterface
+        public void openBook(String id) {
+            if (!Books.validId(id) || !books.pdf(id).exists()) return;
+            Uri u = PhotoProvider.bookUri(id);
+            Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/pdf")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            main.post(() -> {
+                try {
+                    startActivity(i);
+                } catch (ActivityNotFoundException e) {
+                    toast("No PDF viewer found.");
+                }
+            });
+        }
+
         /** Opens the red-ink marked script with the phone's PDF viewer, or shares it. */
         @JavascriptInterface
         public void openPdf(String chatId, int index, boolean share) {
@@ -820,7 +926,39 @@ public final class MainActivity extends Activity {
             if (!us.isEmpty()) loadPhotos(us);
         } else if (req == REQ_PDF && data != null && data.getData() != null) {
             loadPdf(data.getData());
+        } else if (req == REQ_BOOK && data != null && data.getData() != null) {
+            addBook(data.getData());
         }
+    }
+
+    private void addBook(Uri uri) {
+        js("App.onBookProgress('start', 0)");
+        bookWork.execute(() -> {
+            try {
+                final long[] last = {0};
+                String id = books.add(getContentResolver(), uri, (stage, pct) -> {
+                    long now = System.currentTimeMillis();
+                    if (now - last[0] > 250 || pct >= 100) {
+                        last[0] = now;
+                        js("App.onBookProgress(" + q(stage) + "," + pct + ")");
+                    }
+                });
+                JSONObject m = books.meta(id);
+                js("App.onBookProgress('done', 100)");
+                js("App.onBooks(" + q(books.list()) + ")");
+                if (m != null && !m.optBoolean("text")) {
+                    toast("Added. This PDF has no readable text (it may be scanned), so mention page numbers when you ask.");
+                } else {
+                    toast("Book added. Tap it to ask questions from it.");
+                }
+            } catch (Exception e) {
+                js("App.onBookProgress('error', 0)");
+                toast(e.getMessage() == null ? "Could not add this PDF." : e.getMessage());
+            } catch (OutOfMemoryError e) {
+                js("App.onBookProgress('error', 0)");
+                toast("The phone ran out of memory reading this PDF.");
+            }
+        });
     }
 
     @SuppressWarnings("deprecation")
@@ -838,6 +976,7 @@ public final class MainActivity extends Activity {
         if (c != null) c.cancel();
         work.shutdownNow();
         photos.shutdownNow();
+        bookWork.shutdownNow();
         if (web != null) {
             web.removeJavascriptInterface("PA");
             web.destroy();

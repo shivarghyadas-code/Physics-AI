@@ -11,7 +11,7 @@ def runNumber = System.getenv("GITHUB_RUN_NUMBER")
 
 android {
     namespace 'com.shivarghya.physics'
-    compileSdk 34
+    compileSdk 35   // Android 15 APIs: reading the text of PDF pages (My Books)
 
     defaultConfig {
         applicationId 'com.shivarghya.physics'
