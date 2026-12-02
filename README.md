@@ -1,12 +1,15 @@
 # Physics AI
 
-A private physics teacher for an Android phone (made for an Oppo F31 Pro). It covers WBCHSE Class 11–12 physics and JEE Main, answers with Anthropic's Claude (your own API key) or Google's free Gemini, and works without an account or login.
+A private physics teacher for an Android phone (made for an Oppo F31 Pro). It teaches from Class 11 (WBCHSE/NCERT) and JEE up to BSc (Hons), BTech Engineering Physics and MSc (CSIR-NET, GATE, JEST, JAM), answers with Anthropic's Claude (your own API key) or Google's free Gemini, and works without an account or login.
 
 ## What it does
 - **Ask**: type, speak (🎤) or photograph (📷) any physics question. Numericals come back as *Given → To find → Formula → Solution → Answer → Check*, with units at every step.
-- **Board answer**: pick 1–5 marks and get the answer an examiner wants, with key words in bold and a list of where each mark comes from.
+- **Teach me**: pick a topic. It teaches it as a short course, part by part, with check questions after each part.
+- **Exam answer**: pick 1–10 marks and get the answer an examiner wants, with key words in bold and a list of where each mark comes from.
 - **Quiz me**: pick a chapter. It asks one question at a time, marks your answer, explains mistakes and keeps score.
-- **Check my work**: photograph your own handwritten solution. It marks each step ✓/✗, gives the marks you'd get and shows the correct solution.
+- **Check my work**: add up to 16 photos or a PDF of your answer script. It marks it like a WBCHSE examiner (step-wise marks, partial credit,
+  extra attempts, blank pages), takes ½ mark off for every spelling mistake, corrects every grammar mistake, and gives back a
+  **red-ink marked PDF**: circles round mistakes, arrows to the corrections, marks in the margin and a marks grid on the front page.
 - Proper formulas (KaTeX) and labelled diagrams (ray diagrams, circuits, graphs) drawn in the answer.
 - **বাংলা** answers (formulas and terms stay in English), **WBCHSE Board** or **JEE Main** level, light/dark mode, three text sizes.
 - Share a question to the app from WhatsApp, Gallery or a PDF, or select text anywhere and pick **Physics AI**.
