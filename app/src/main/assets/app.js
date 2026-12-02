@@ -21,7 +21,8 @@
 
   const S = {
     chatId: '', msgs: [], mode: 'ask', marks: 3, attached: false, busy: false,
-    settings: { lang: 'en', level: 'board', theme: 'light', size: 'm', ai: 'gemini', cmodel: 'sonnet' }, hasKey: false,
+    settings: { lang: 'en', level: 'board', theme: 'light', size: 'm', ai: 'gemini', cmodel: 'sonnet', first: 'claude' }, hasKey: false,
+    keys: { claude: false, gemini: false },
     liveEl: null, liveText: '', raf: 0
   };
 
@@ -49,19 +50,24 @@
     const r = document.documentElement;
     r.classList.toggle('dark', S.settings.theme === 'dark');
     r.classList.remove('fs-s', 'fs-m', 'fs-l'); r.classList.add('fs-' + (S.settings.size || 'm'));
-    const ai = S.settings.ai === 'claude'
-      ? 'Claude ' + ({ haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus' }[S.settings.cmodel] || '') : 'Gemini';
-    $('#levelLabel').textContent = (S.settings.level === 'jee' ? 'JEE Main' : 'WBCHSE Board')
+    const cname = 'Claude ' + ({ haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus' }[S.settings.cmodel] || '');
+    const ai = S.settings.ai === 'claude' ? cname : S.settings.ai === 'both'
+      ? (S.settings.first === 'gemini' ? 'Gemini + Claude' : 'Claude + Gemini') : 'Gemini';
+    $('#levelLabel').textContent = (S.settings.level === 'jee' ? 'JEE' : 'WBCHSE')
       + (S.settings.lang === 'bn' ? ' · বাংলা' : '') + ' · ' + ai;
+    $('#firstRow').hidden = S.settings.ai !== 'both';
     $('#aiNote').textContent = S.settings.ai === 'claude'
       ? 'Claude answers your questions. Needs a Claude API key with credit.'
-      : 'Gemini answers your questions, free, with limits per minute and per day.';
+      : S.settings.ai === 'gemini'
+        ? 'Gemini answers your questions, free, with limits per minute and per day.'
+        : 'Both keys work together. The first AI answers. If it can\'t (no credit, free limit used up, server busy), '
+          + 'the other answers automatically. Every answer also has a button to ask the other AI too.';
     $('#cmodelNote').textContent = {
       haiku: 'Haiku: cheapest and fastest. Good for quick doubts and quizzes.',
       sonnet: 'Sonnet: best value. Strong at physics derivations and numericals.',
       opus: 'Opus: strongest and about twice the price of Sonnet. For the hardest JEE problems.'
     }[S.settings.cmodel] || '';
-    $$('.key-card').forEach((c) => c.classList.toggle('off', c.dataset.ai !== S.settings.ai));
+    $$('.key-card').forEach((c) => c.classList.toggle('off', S.settings.ai !== 'both' && c.dataset.ai !== S.settings.ai));
     $$('.seg').forEach((seg) => {
       const v = S.settings[seg.dataset.setting];
       seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
@@ -83,8 +89,11 @@
       wrap.className = 'msg ai' + (m.error ? ' err' : '');
       wrap.innerHTML = '<div class="card md"></div><div class="acts"></div>';
       const card = wrap.querySelector('.card');
-      if (m.error) card.innerHTML = '<p>⚠️ ' + esc(m.text) + '</p>';
-      else card.innerHTML = PhysicsRender.render(m.text, false);
+      const who = aiLabel(m);
+      const head = who ? '<div class="ai-label ' + (m.ai || '') + '"><i></i>' + esc(who)
+        + (m.second ? ' · second opinion' : '') + '</div>' : '';
+      if (m.error) card.innerHTML = head + '<p>⚠️ ' + esc(m.text) + '</p>';
+      else card.innerHTML = head + (m.note ? '<p class="ai-note">' + esc(m.note) + '</p>' : '') + PhysicsRender.render(m.text, false);
       addActs(wrap, m, index);
     }
     return wrap;
@@ -98,7 +107,29 @@
       add('Copy', () => { call('copy', m.text); toast('Copied'); });
       add('Share', () => call('share', m.text));
     }
-    if (isLast && !S.busy) add('↻ Try again', () => retry());
+    if (isLast && !S.busy) {
+      const other = m.ai === 'claude' ? 'gemini' : m.ai === 'gemini' ? 'claude' : '';
+      const asked = S.msgs.slice(lastUserIndex() + 1).some((x) => x.ai === other && !x.error);
+      if (other && S.keys[other] && !asked) {
+        add('Ask ' + (other === 'claude' ? 'Claude' : 'Gemini') + ' too', () => call('secondOpinion', S.chatId, other));
+        a.lastChild.className = 'other';
+      }
+      add('↻ Try again', () => retry());
+    }
+  }
+
+  function aiLabel(m) {
+    const model = m.model || '';
+    if (m.ai === 'claude' || model.startsWith('claude')) {
+      const f = (model.match(/claude-([a-z]+)/) || [])[1];
+      return 'Claude' + (f ? ' ' + f.charAt(0).toUpperCase() + f.slice(1) : '');
+    }
+    if (m.ai === 'gemini' || model.startsWith('gemini')) return 'Gemini';
+    return '';
+  }
+  function lastUserIndex() {
+    for (let i = S.msgs.length - 1; i >= 0; i--) if (S.msgs[i].role === 'user') return i;
+    return -1;
   }
 
   function renderAll() {
@@ -113,7 +144,7 @@
     const old = $('.banner'); if (old) old.remove();
     if (S.hasKey) return;
     const b = document.createElement('div'); b.className = 'banner';
-    b.innerHTML = '🔑 First add your ' + (S.settings.ai === 'claude' ? 'Claude' : 'free Gemini') + ' key. <button>Open settings</button>';
+    b.innerHTML = '🔑 First add your ' + ({ claude: 'Claude', gemini: 'free Gemini', both: 'Claude or Gemini' }[S.settings.ai] || 'Gemini') + ' key. <button>Open settings</button>';
     b.querySelector('button').onclick = openSettings;
     $('#feed').insertBefore(b, $('#feed').firstChild);
   }
@@ -307,9 +338,12 @@
     $('#settings').hidden = false;
   }
   function refreshReady() {
-    const j = JSON.parse(call('getKeyInfo') || '{}');
-    S.hasKey = !!j.ready;
-    return j;
+    const st = JSON.parse(call('init') || '{}');
+    S.hasKey = !!st.hasKey;
+    S.keys = { claude: !!st.hasClaude, gemini: !!st.hasGemini };
+    if (st.settings) { S.settings.ai = st.settings.ai; S.settings.first = st.settings.first; }
+    applyLook();
+    return st;
   }
   function closeSettings() { $('#settings').hidden = true; refreshReady(); noKeyBanner(); }
 
@@ -326,6 +360,7 @@
     const st = JSON.parse(call('init') || '{}');
     Object.assign(S.settings, st.settings || {});
     S.hasKey = !!st.hasKey;
+    S.keys = { claude: !!st.hasClaude, gemini: !!st.hasGemini };
     applyLook();
 
     const chips = $('#chapters');
@@ -381,7 +416,6 @@
         const k = input.value.trim();
         if (k.length < 20) { toast('Paste the whole key first'); return; }
         call('saveKey', which, k);
-        if (which === 'claude') { S.settings.ai = 'claude'; applyLook(); }
         refreshReady();
         st.className = 'status ok'; st.textContent = 'Saved ✓ You can start asking now.';
         input.value = '';

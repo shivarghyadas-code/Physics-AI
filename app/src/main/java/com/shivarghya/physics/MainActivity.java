@@ -244,24 +244,44 @@ public final class MainActivity extends Activity {
                 String note = Tutor.modeNote(mode, m.optInt("marks"), level);
                 parts.put(new JSONObject().put("text", note.isEmpty() ? text : text + "\n\n" + note));
             } else {
-                parts.put(new JSONObject().put("text", m.optString("text")));
+                String t = m.optString("text");
+                if (m.optBoolean("second")) t = "(Second opinion, from another AI:)\n" + t;
+                parts.put(new JSONObject().put("text", t));
             }
         }
         return out;
     }
 
-    private void answer(JSONObject chat) {
+    private static String aiName(String ai) { return "claude".equals(ai) ? "Claude" : "Gemini"; }
+
+    /**
+     * Gets an answer for the last question in the chat.
+     * @param only "claude" / "gemini" to ask just that AI (second opinion), or null to follow the settings:
+     *             in "both" mode the first AI answers and the other takes over if the first one fails.
+     */
+    private void answer(JSONObject chat, String only) {
         final String id = chat.optString("id");
         final Gemini.Call call = new Gemini.Call();
         current = call;
-        final boolean useClaude = store.useClaude();
+        final List<String> order = only != null ? java.util.Collections.singletonList(only) : store.order();
+        final boolean second = only != null;
         js("App.onStart(" + q(id) + ")");
         work.execute(() -> {
             final long[] lastPush = {0};
             final String[] partial = {""};
             JSONObject reply = new JSONObject();
+            StringBuilder notes = new StringBuilder();
             try {
-                JSONArray conv = contents(chat);
+                JSONObject forAi = chat;
+                if (second) {
+                    // the other AI sees the conversation up to the question, not the first AI's answer to it
+                    forAi = new JSONObject(chat.toString());
+                    JSONArray ms = forAi.getJSONArray("messages");
+                    while (ms.length() > 0 && "model".equals(ms.getJSONObject(ms.length() - 1).optString("role"))) {
+                        ms.remove(ms.length() - 1);
+                    }
+                }
+                JSONArray conv = contents(forAi);
                 String sys = Tutor.system(store.get("level"), store.get("lang"));
                 Gemini.Listener l = soFar -> {
                     partial[0] = soFar;
@@ -271,16 +291,40 @@ public final class MainActivity extends Activity {
                         js("App.onDelta(" + q(id) + "," + q(soFar) + ")");
                     }
                 };
-                String[] r = useClaude ? Claude.answer(store, sys, conv, call, l) : Gemini.answer(store, sys, conv, call, l);
-                reply.put("role", "model").put("text", r[0]).put("model", r[1]);
+                for (int i = 0; i < order.size(); i++) {
+                    String ai = order.get(i);
+                    boolean claude = "claude".equals(ai);
+                    try {
+                        String[] r = claude ? Claude.answer(store, sys, conv, call, l) : Gemini.answer(store, sys, conv, call, l);
+                        reply.put("role", "model").put("text", r[0]).put("model", r[1]).put("ai", ai);
+                        if (second) reply.put("second", true);
+                        if (notes.length() > 0) reply.put("note", notes.toString());
+                        break;
+                    } catch (Gemini.Cancelled e) {
+                        throw e;
+                    } catch (Exception e) {
+                        String why = claude ? Claude.friendly(e) : Gemini.friendly(e);
+                        boolean more = i < order.size() - 1;
+                        if (!more || !partial[0].isEmpty() || call.cancelled) {
+                            reply = new JSONObject().put("role", "model").put("error", true).put("ai", ai).put("text",
+                                    call.cancelled ? "Stopped." : (notes.length() > 0 ? notes + "\n" : "")
+                                            + aiName(ai) + ": " + why);
+                            break;
+                        }
+                        notes.append(aiName(ai)).append(" could not answer (").append(why).append("), so ")
+                             .append(aiName(order.get(i + 1))).append(" answered.");
+                        js("App.toast(" + q(aiName(ai) + " could not answer. Asking " + aiName(order.get(i + 1)) + "…") + ")");
+                    }
+                }
             } catch (Gemini.Cancelled e) {
                 try {
+                    reply = new JSONObject();
                     if (!partial[0].isEmpty()) reply.put("role", "model").put("text", partial[0] + "\n\n*(Stopped)*");
                 } catch (JSONException ignored) { }
             } catch (Exception e) {
                 try {
-                    reply.put("role", "model").put("error", true).put("text",
-                            call.cancelled ? "Stopped." : useClaude ? Claude.friendly(e) : Gemini.friendly(e));
+                    reply = new JSONObject().put("role", "model").put("error", true).put("text",
+                            call.cancelled ? "Stopped." : Gemini.friendly(e));
                 } catch (JSONException ignored) { }
             }
             try {
@@ -303,8 +347,9 @@ public final class MainActivity extends Activity {
         public String init() {
             try {
                 JSONObject st = new JSONObject();
-                for (String n : new String[]{"lang", "level", "theme", "size", "ai", "cmodel"}) st.put(n, store.get(n));
-                return new JSONObject().put("hasKey", store.ready()).put("settings", st).toString();
+                for (String n : new String[]{"lang", "level", "theme", "size", "ai", "cmodel", "first"}) st.put(n, store.get(n));
+                return new JSONObject().put("hasKey", store.ready()).put("hasGemini", store.hasKey())
+                        .put("hasClaude", !store.claudeKey().isEmpty()).put("settings", st).toString();
             } catch (JSONException e) {
                 return "{}";
             }
@@ -336,11 +381,14 @@ public final class MainActivity extends Activity {
         /** which = "claude" or "gemini" */
         @JavascriptInterface
         public void saveKey(String which, String k) {
-            if ("claude".equals(which)) {
-                store.setClaudeKey(k);
-                if (!Store.clean(k).isEmpty()) store.set("ai", "claude");
-            } else {
-                store.setKey(k);
+            if ("claude".equals(which)) store.setClaudeKey(k); else store.setKey(k);
+            // With both keys saved, use both; with one, use that one.
+            boolean c = !store.claudeKey().isEmpty(), g = store.hasKey();
+            if (c && g) {
+                store.set("ai", "both");
+                store.set("first", "claude".equals(which) ? "claude" : store.get("first"));
+            } else if (c || g) {
+                store.set("ai", c ? "claude" : "gemini");
             }
         }
 
@@ -377,7 +425,8 @@ public final class MainActivity extends Activity {
         public boolean send(String chatId, String text, String mode, int marks) {
             if (current != null) return false;
             if (!store.ready()) {
-                toast(store.useClaude() ? "Add your Claude key in Settings first." : "Add your Gemini key in Settings first.");
+                toast("Add your " + ("both".equals(store.get("ai")) ? "Claude or Gemini" : aiName(store.get("ai")))
+                        + " key in Settings first.");
                 return false;
             }
             JSONObject chat = Chats.validId(chatId) ? chats.load(chatId) : null;
@@ -408,7 +457,7 @@ public final class MainActivity extends Activity {
             }
             chats.save(chat);
             js("App.onChat(" + q(chats.toScreen(chat)) + ")");
-            answer(chat);
+            answer(chat, null);
             return true;
         }
 
@@ -426,7 +475,21 @@ public final class MainActivity extends Activity {
             if (ms.length() == 0) return;
             chats.save(chat);
             js("App.onChat(" + q(chats.toScreen(chat)) + ")");
-            answer(chat);
+            answer(chat, null);
+        }
+
+        /** Ask the other AI the same last question; its answer is added below the first one. */
+        @JavascriptInterface
+        public void secondOpinion(String chatId, String ai) {
+            if (current != null) return;
+            boolean claude = "claude".equals(ai);
+            if (claude ? store.claudeKey().isEmpty() : !store.hasKey()) {
+                toast("Add your " + aiName(ai) + " key in Settings first.");
+                return;
+            }
+            JSONObject chat = chats.load(chatId);
+            if (chat == null) return;
+            answer(chat, claude ? "claude" : "gemini");
         }
 
         @JavascriptInterface

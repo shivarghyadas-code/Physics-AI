@@ -25,6 +25,10 @@ A private physics teacher for an Android phone (made for an Oppo F31 Pro). It co
 Claude.ai subscription). In Settings pick **Claude**, paste the key, **Test key**, **Save**, and choose a model:
 Haiku (cheapest), Sonnet (best value, default) or Opus (strongest).
 
+**Both at once:** save both keys and the app switches to **Both**. The AI you pick as first answers; if it can't
+(no credit, free limit used up, server busy) the other one answers automatically. Each answer is labelled with the AI
+that wrote it and has an **Ask Gemini too / Ask Claude too** button for a second opinion.
+
 ## Build
 GitHub Actions builds the APK on every push to `main`. Add the repository secret `KEYSTORE_PASS` (any long password).
 The first build makes a signing key, locks it with that password and saves it as `signing/release.jks.enc`,
