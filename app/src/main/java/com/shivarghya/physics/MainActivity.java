@@ -700,9 +700,7 @@ public final class MainActivity extends Activity {
             main.post(() -> {
                 try {
                     if ("camera".equals(source)) {
-                        //noinspection ResultOfMethodCallIgnored
-                        PhotoProvider.captureFile(MainActivity.this).delete();
-                        Uri out = PhotoProvider.captureUri();
+                        Uri out = newCameraOutput();
                         Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
                         i.putExtra(MediaStore.EXTRA_OUTPUT, out);
                         i.setClipData(ClipData.newRawUri("photo", out));
@@ -857,6 +855,76 @@ public final class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ results from camera / gallery / voice
 
+    // ------------------------------------------------------------------ camera
+
+    /**
+     * Where the camera app should save the photo. On Android 10+ this is a new, empty entry in the phone's photo
+     * store (Pictures/Physics AI): camera apps (Oppo / ColorOS included) save there reliably. The entry is deleted
+     * again once the photo has been read, so the photo stays private to this app. Older phones: our own file.
+     * Remembered in prefs because the phone may close this app while the camera is open.
+     */
+    private Uri newCameraOutput() {
+        Uri out = null;
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                android.content.ContentValues v = new android.content.ContentValues();
+                v.put(MediaStore.Images.Media.DISPLAY_NAME, "camera_" + System.currentTimeMillis() + ".jpg");
+                v.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                v.put(MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/Physics AI");
+                out = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+            } catch (RuntimeException ignored) {
+                out = null;
+            }
+        }
+        if (out == null) {
+            //noinspection ResultOfMethodCallIgnored
+            PhotoProvider.captureFile(this).delete();
+            out = PhotoProvider.captureUri();
+        }
+        getSharedPreferences("camera", MODE_PRIVATE).edit().putString("out", out.toString()).commit();
+        return out;
+    }
+
+    private void dropCameraOutput(Uri out) {
+        if (out == null || !"media".equals(out.getAuthority())) return;
+        try {
+            getContentResolver().delete(out, null, null);
+        } catch (RuntimeException ignored) {
+            // already gone
+        }
+    }
+
+    /** The camera is back: find the photo wherever the camera app put it, then add it like a gallery photo. */
+    private void onCamera(int res, Intent data) {
+        android.content.SharedPreferences sp = getSharedPreferences("camera", MODE_PRIVATE);
+        String saved = sp.getString("out", null);
+        sp.edit().remove("out").apply();
+        final Uri out = saved == null ? null : Uri.parse(saved);
+        if (res != RESULT_OK) { dropCameraOutput(out); return; }
+        final List<Uri> places = new ArrayList<>();
+        if (out != null) places.add(out);
+        if (data != null && data.getData() != null && !data.getData().equals(out)) places.add(data.getData());
+        File f = PhotoProvider.captureFile(this);
+        Uri own = Uri.fromFile(f);
+        if (out == null || "media".equals(out.getAuthority())) {
+            if (f.exists()) places.add(own);
+        } else {
+            places.remove(out);
+            places.add(own);   // our own file: read it directly
+        }
+        toast("Reading the photo…");
+        new Thread(() -> {
+            try {
+                Uri u = Photos.firstReadable(getContentResolver(), places, getCacheDir());
+                loadPhotos(java.util.Collections.singletonList(u));                               // queued on the photo thread…
+                photos.execute(() -> dropCameraOutput(out));   // …and the camera's copy deleted after it is read
+            } catch (Exception e) {
+                dropCameraOutput(out);
+                toast(e.getMessage() == null ? "Could not read the photo. Try again, or pick it from the gallery." : e.getMessage());
+            }
+        }, "camera").start();
+    }
+
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
@@ -869,13 +937,9 @@ public final class MainActivity extends Activity {
             js("App.onVoice(" + q(said) + ")");
             return;
         }
+        if (req == REQ_CAMERA) { onCamera(res, data); return; }
         if (res != RESULT_OK) return;
-        if (req == REQ_CAMERA) {
-            // Some camera apps (Oppo / ColorOS) return before the photo is fully saved: Photos.prepare waits for it.
-            File f = PhotoProvider.captureFile(this);
-            Uri u = (f.exists() || data == null || data.getData() == null) ? Uri.fromFile(f) : data.getData();
-            loadPhotos(java.util.Collections.singletonList(u));
-        } else if (req == REQ_GALLERY && data != null) {
+        if (req == REQ_GALLERY && data != null) {
             List<Uri> us = new ArrayList<>();
             ClipData cd = data.getClipData();
             if (cd != null) for (int k = 0; k < cd.getItemCount(); k++) us.add(cd.getItemAt(k).getUri());

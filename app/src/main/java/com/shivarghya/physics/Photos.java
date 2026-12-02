@@ -32,52 +32,99 @@ final class Photos {
 
     /**
      * Reads, turns upright and shrinks the photo. Writes the photo and its thumbnail; returns the thumbnail as JPEG.
-     * The photo is first copied into the app, and reading is tried a few times: some camera apps (e.g. on Oppo /
-     * ColorOS) hand the photo back before they have finished saving it.
      */
     static byte[] prepare(ContentResolver cr, Uri uri, File photoOut, File thumbOut) throws IOException {
-        File tmp = new File(photoOut.getParentFile(), "incoming_" + System.nanoTime() + ".tmp");
+        File tmp = fetch(cr, uri, photoOut.getParentFile());
         try {
-            IOException last = new IOException("Could not read the photo.");
-            for (int attempt = 0; attempt < 5; attempt++) {
-                if (attempt > 0) {
-                    try {
-                        Thread.sleep(700);
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        break;
-                    }
-                }
-                long size;
-                try {
-                    size = copy(cr, uri, tmp);
-                } catch (FileNotFoundException | SecurityException e) {
-                    last = new IOException("Could not open the photo. Try again, or pick it from the gallery.");
-                    continue;
-                }
-                if (size <= 0) { last = new IOException("The camera has not saved the photo yet."); continue; }
-                Bitmap big = decodeUpright(tmp);
-                if (big == null) {
-                    String why = whyNotAPhoto(tmp, size);
-                    last = new IOException(why);
-                    if (why.startsWith("That is a PDF")) break;   // not a timing problem: no point waiting
-                    continue;
-                }
-                write(big, photoOut, 88);
-                Bitmap small = scale(big, THUMB_SIDE, 0);
-                byte[] t = jpeg(small, 72);
-                try (FileOutputStream out = new FileOutputStream(thumbOut)) {
-                    out.write(t);
-                }
-                if (small != big) small.recycle();
-                big.recycle();
-                return t;
+            Bitmap big = decodeUpright(tmp);
+            if (big == null) throw new IOException("Could not read the photo.");
+            write(big, photoOut, 88);
+            Bitmap small = scale(big, THUMB_SIDE, 0);
+            byte[] t = jpeg(small, 72);
+            try (FileOutputStream out = new FileOutputStream(thumbOut)) {
+                out.write(t);
             }
-            throw last;
+            if (small != big) small.recycle();
+            big.recycle();
+            return t;
         } finally {
             //noinspection ResultOfMethodCallIgnored
             tmp.delete();
         }
+    }
+
+    /**
+     * After the camera: the first of the places the camera may have put the photo that holds a readable photo.
+     * Each place is tried for a few seconds, because some camera apps (e.g. on Oppo / ColorOS) hand the photo
+     * back before they have finished saving it.
+     */
+    static Uri firstReadable(ContentResolver cr, List<Uri> candidates, File tmpDir) throws IOException {
+        IOException last = new IOException("The camera did not return a photo. Try again, or pick it from the gallery.");
+        for (Uri u : candidates) {
+            try {
+                File f = fetch(cr, u, tmpDir);
+                //noinspection ResultOfMethodCallIgnored
+                f.delete();
+                return u;
+            } catch (IOException e) {
+                last = e;
+            }
+        }
+        throw last;
+    }
+
+    /** Copies the photo into tmpDir and checks it can be read; tries a few times. The caller deletes the file. */
+    private static File fetch(ContentResolver cr, Uri uri, File tmpDir) throws IOException {
+        File tmp = new File(tmpDir, "incoming_" + System.nanoTime() + ".tmp");
+        IOException last = new IOException("Could not read the photo.");
+        for (int attempt = 0; attempt < 5; attempt++) {
+            if (attempt > 0) {
+                try {
+                    Thread.sleep(700);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            long size;
+            try {
+                size = copy(cr, uri, tmp);
+            } catch (FileNotFoundException | SecurityException e) {
+                last = new IOException("Could not open the photo. Try again, or pick it from the gallery.");
+                continue;
+            } catch (IOException e) {
+                last = e;
+                continue;
+            }
+            if (size <= 0) { last = new IOException("The camera did not save the photo. Take it again."); continue; }
+            if (readable(tmp)) return tmp;
+            String why = whyNotAPhoto(tmp, size);
+            last = new IOException(why);
+            if (why.startsWith("That is a")) break;   // a PDF or a video: not a timing problem
+        }
+        //noinspection ResultOfMethodCallIgnored
+        tmp.delete();
+        throw last;
+    }
+
+    private static boolean readable(File f) {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(f.getAbsolutePath(), bounds);
+        if (bounds.outWidth > 0 && bounds.outHeight > 0) return true;
+        if (Build.VERSION.SDK_INT >= 28) {
+            try {
+                final boolean[] ok = {false};
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(f), (dec, info, src) -> {
+                    ok[0] = info.getSize().getWidth() > 0;
+                    dec.setTargetSize(1, 1);   // only checking: decode a tiny version
+                });
+                return ok[0];
+            } catch (IOException | RuntimeException ignored) {
+                // not readable
+            }
+        }
+        return false;
     }
 
     private static long copy(ContentResolver cr, Uri uri, File dest) throws IOException {
@@ -147,6 +194,7 @@ final class Photos {
         }
         String head = new String(h, 0, n, java.nio.charset.StandardCharsets.ISO_8859_1);
         if (head.startsWith("%PDF")) return "That is a PDF, not a photo. Use 📄 Upload a PDF instead.";
+        if (size < 4096) return "The camera saved an empty photo (" + size + " bytes). Take it again.";
         if (head.length() >= 12 && head.startsWith("ftyp", 4) && !head.substring(8, 12).matches("hei.|hev.|mif1|msf1|avi.")) {
             return "That is a video, not a photo.";
         }
