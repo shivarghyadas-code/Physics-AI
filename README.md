@@ -45,12 +45,11 @@ KaTeX, marked and DOMPurify (MIT/Apache licences, see `assets/lib`).
 ## Three AIs: Claude, ChatGPT and Gemini
 
 Add any of the three keys in ⚙ Settings (Claude from console.anthropic.com, ChatGPT from platform.openai.com,
-Gemini free from aistudio.google.com). With two or more keys the app uses **Auto**:
+Gemini free from aistudio.google.com). With two or more keys the app uses **Auto**: it reads each question, decides
+whether it is **easy** (explain, define, short doubts), **medium** (a normal problem, a lesson) or **hard** (long or
+tricky problems, a photo of a question, checking answers), and gives it to **one AI** — by default easy → Gemini,
+medium → ChatGPT, hard → Claude (change this in Settings). A lesson or quiz stays with the AI that started it; if an
+AI fails, the next one answers. Each answer shows the level and which AI answered.
 
-- Easy questions (definitions, explanations, follow-ups, lessons, quizzes) are answered by your **main AI** alone.
-- Hard problems (long calculations, proofs, a photo of a question, checking your answers) are solved by **all your AIs
-  at the same time**; the main AI then compares their solutions and gives you one checked answer, starting with
-  "✅ All 3 AIs agree" or "⚠️ The AIs disagreed … Correct: …". Tap *See each AI's own answer* to read them all.
-- If an AI fails (no credit, limit reached, busy), the next one answers.
-
-**All together** sends every question to all AIs. You can also pick just one AI.
+Optional: *Hardest problems → All AIs together* (all AIs solve it, the main AI compares their answers), or
+*All together* for every question. You can also pick just one AI.

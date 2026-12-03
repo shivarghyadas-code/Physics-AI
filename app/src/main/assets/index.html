@@ -159,8 +159,28 @@
         <button data-v="openai">ChatGPT</button>
         <button data-v="gemini">Gemini</button>
       </div>
+      <div id="routeRow">
+        <p class="small"><b>Auto decides how hard each question is</b> and gives it to one AI. Choose who gets each kind:</p>
+        <div class="route"><span>Easy<small>explain, define, short doubts</small></span>
+          <div class="seg mini" data-setting="easy">
+            <button data-v="claude">Claude</button><button data-v="openai">ChatGPT</button><button data-v="gemini">Gemini</button>
+          </div></div>
+        <div class="route"><span>Medium<small>normal problems, lessons</small></span>
+          <div class="seg mini" data-setting="medium">
+            <button data-v="claude">Claude</button><button data-v="openai">ChatGPT</button><button data-v="gemini">Gemini</button>
+          </div></div>
+        <div class="route"><span>Hard<small>long, tricky, photo questions, checking</small></span>
+          <div class="seg mini" data-setting="hard">
+            <button data-v="claude">Claude</button><button data-v="openai">ChatGPT</button><button data-v="gemini">Gemini</button>
+          </div></div>
+        <p class="small">Hardest problems:</p>
+        <div class="seg" data-setting="teamhard">
+          <button data-v="off">One AI</button>
+          <button data-v="on">All AIs together</button>
+        </div>
+      </div>
       <div id="firstRow">
-        <p class="small">Main AI: answers easy questions, and checks the others' answers on hard ones.</p>
+        <p class="small">Main AI: checks the others' answers when all AIs work together.</p>
         <div class="seg" data-setting="first">
           <button data-v="claude">Claude</button>
           <button data-v="openai">ChatGPT</button>

@@ -43,7 +43,7 @@
 
   const S = {
     chatId: '', msgs: [], mode: 'ask', marks: 3, attached: 0, busy: false,
-    settings: { lang: 'en', level: 'board', theme: 'light', size: 'm', ai: 'auto', cmodel: 'sonnet', first: 'claude', omodel: 'smart' }, hasKey: false,
+    settings: { lang: 'en', level: 'board', theme: 'light', size: 'm', ai: 'auto', cmodel: 'sonnet', first: 'claude', omodel: 'smart', easy: 'gemini', medium: 'openai', hard: 'claude', teamhard: 'off' }, hasKey: false,
     keys: { claude: false, openai: false, gemini: false },
     liveEl: null, liveText: '', raf: 0
   };
@@ -92,12 +92,16 @@
     $('#levelLabel').textContent = (LEVEL_NAME[S.settings.level] || 'Class 11–12')
       + (S.settings.lang === 'bn' ? ' · বাংলা' : '') + ' · ' + ai;
     const n = keyCount();
-    $('#firstRow').hidden = !multi();
+    $('#routeRow').hidden = S.settings.ai !== 'auto' || n < 2;
+    $('#firstRow').hidden = !(S.settings.ai === 'all' || (S.settings.ai === 'auto' && S.settings.teamhard === 'on')) || n < 2;
+    $$('#routeRow .seg.mini button').forEach((b) => b.classList.toggle('nokey', !S.keys[b.dataset.v]));
+    const who = (lv) => NAMES[S.settings[lv]] + (S.keys[S.settings[lv]] ? '' : ' (no key: the next AI answers)');
     $('#aiNote').textContent = S.settings.ai === 'auto'
       ? (n >= 2
-        ? 'Auto: easy questions are answered by your main AI alone (fast and cheap). For a hard problem (a long '
-          + 'calculation, a proof, a photo of a question, checking your answers) all ' + n + ' AIs solve it at the same '
-          + 'time, then the main AI compares their answers and gives you the checked one. If an AI fails, the next one answers.'
+        ? 'Auto: the app reads each question, decides whether it is easy, medium or hard, and gives it to one AI — easy → '
+          + who('easy') + ', medium → ' + who('medium') + ', hard → ' + who('hard') + '. A lesson or quiz stays with the AI '
+          + 'that started it. If an AI fails, the next one answers. Each answer shows the level and who answered.'
+          + (S.settings.teamhard === 'on' ? ' The hardest problems go to all AIs together and their answers are compared.' : '')
         : 'Auto: add at least two keys below and the AIs work together on hard problems. With one key, that AI answers.')
       : S.settings.ai === 'all'
         ? 'All together: every question is solved by all your AIs and checked against each other (lessons and quizzes '
@@ -146,7 +150,7 @@
       const card = wrap.querySelector('.card');
       const who = aiLabel(m);
       const head = who ? '<div class="ai-label ' + (m.ai || '') + '"><i></i>' + esc(who)
-        + (m.second ? ' · second opinion' : '') + (m.team ? teamBadge(m) : '') + '</div>' : '';
+        + (m.second ? ' · second opinion' : '') + (m.level ? ' · ' + ({ easy: 'easy question', medium: 'medium problem', hard: 'hard problem' }[m.level] || m.level) : '') + (m.team ? teamBadge(m) : '') + '</div>' : '';
       if (m.error) card.innerHTML = head + '<p>⚠️ ' + esc(m.text) + '</p>';
       else card.innerHTML = head + (m.note ? '<p class="ai-note">' + esc(m.note) + '</p>' : '') + pdfCard(m) + PhysicsRender.render(m.text, false);
       const pc = card.querySelector('.pdf-card');
@@ -313,6 +317,13 @@
       S.liveEl.querySelector('.card').innerHTML = '<div class="team-live"><b>' + esc(head) + '</b><div class="tms">' + chips
         + '</div></div><div class="typing"><i></i><i></i><i></i></div>';
       scrollDown(false);
+    },
+    /** Auto mode: how hard the question looked, and which AI got it */
+    onRoute(chatId, level, ai) {
+      if (chatId !== S.chatId || !S.liveEl || S.liveText) return;
+      const note = S.liveEl.querySelector('.thinking-note');
+      const lv = { easy: 'Easy question', medium: 'Medium problem', hard: 'Hard problem' }[level] || 'Question';
+      if (note) note.textContent = ai === 'team' ? lv + ' → all AIs together…' : lv + ' → ' + (NAMES[ai] || ai) + ' is thinking…';
     },
     onDelta(chatId, fullText) {
       if (chatId !== S.chatId || !S.liveEl) return;

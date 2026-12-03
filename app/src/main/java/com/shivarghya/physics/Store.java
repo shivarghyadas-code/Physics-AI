@@ -45,6 +45,22 @@ final class Store {
         return o;
     }
 
+    /**
+     * Auto mode: the AIs to ask for a question of this hardness, in order. The AI chosen in Settings for that level
+     * comes first; then the others (cheapest first for easy questions, strongest first for hard ones).
+     */
+    java.util.List<String> forLevel(int level) {
+        String chosen = get(level == Router.EASY ? "easy" : level == Router.HARD ? "hard" : "medium");
+        String[] rest = level == Router.EASY ? new String[]{"gemini", "openai", "claude"}
+                : level == Router.HARD ? new String[]{"claude", "openai", "gemini"}
+                : new String[]{"openai", "claude", "gemini"};
+        java.util.List<String> o = new java.util.ArrayList<>();
+        o.add(chosen);
+        for (String a : rest) if (!o.contains(a)) o.add(a);
+        o.removeIf(x -> !has(x));
+        return o;
+    }
+
     /** Number of AIs with a key. */
     int keyCount() { return keyed().size(); }
 
@@ -85,6 +101,10 @@ final class Store {
                 return "both".equals(v) ? "auto" : v;   // "both" was the old two-AI setting
             }
             case "omodel": return p.getString("omodel", "smart");
+            case "easy": return p.getString("easy", "gemini");
+            case "medium": return p.getString("medium", "openai");
+            case "hard": return p.getString("hard", "claude");
+            case "teamhard": return p.getString("teamhard", "off");
             case "cmodel": return p.getString("cmodel", "sonnet");
             case "first": {
                 String v = p.getString("first", "claude");
@@ -95,7 +115,7 @@ final class Store {
     }
 
     void set(String name, String value) {
-        if (!name.matches("lang|level|theme|size|ai|cmodel|first|omodel") || value == null || !value.matches("[a-z]{1,8}")) return;
+        if (!name.matches("lang|level|theme|size|ai|cmodel|first|omodel|easy|medium|hard|teamhard") || value == null || !value.matches("[a-z]{1,8}")) return;
         p.edit().putString(name, value).apply();
     }
 

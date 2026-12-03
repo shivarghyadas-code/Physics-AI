@@ -30,9 +30,19 @@ final class Router {
         // Lessons, quizzes, formula sheets and question sets are conversations or long write-ups: one AI does them.
         if (!teamable(mode)) return false;
         if (images > 6) return false;   // a long PDF / answer script: three AIs would be very slow and costly
+        return level(mode, text, images, marks, level) == HARD;
+    }
+
+    static final int EASY = 1, MEDIUM = 2, HARD = 3;
+
+    /** How hard the question is: EASY (explain, define, chat), MEDIUM (a normal problem) or HARD. */
+    static int level(String mode, String text, int images, int marks, String level) {
         String t = text == null ? "" : text.trim();
-        if ("check".equals(mode)) return images > 0 || t.length() > 150;   // marking must be right
-        if (images > 0 && t.length() < 200 && !LIGHT.matcher(t).find()) return true;   // a question from a photo
+        if ("check".equals(mode)) return images > 0 || t.length() > 150 ? HARD : MEDIUM;   // marking must be right
+        if ("formula".equals(mode) || "quiz".equals(mode)) return MEDIUM;
+        if ("teach".equals(mode)) return t.length() < 25 ? EASY : MEDIUM;
+        if ("practice".equals(mode)) return t.startsWith("Make a FULL MOCK PAPER") ? HARD : MEDIUM;
+        if (images > 0 && t.length() < 200 && !LIGHT.matcher(t).find()) return HARD;   // a question from a photo
 
         int score = 0;
         if (t.length() > 120) score++;
@@ -47,7 +57,7 @@ final class Router {
         if (lv.equals("jee") || lv.equals("ug") || lv.equals("pg")) score++;
         if (LIGHT.matcher(t).find()) score -= 2;
         if (t.length() < 25) score -= 2;   // short follow-ups: "next", "explain step 3", "why?"
-        return score >= 3;
+        return score >= 3 ? HARD : score >= 1 ? MEDIUM : EASY;
     }
 
     /** Modes where several AIs' answers can be compared (one question, one answer). */

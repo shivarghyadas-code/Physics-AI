@@ -243,3 +243,11 @@ html.dark .pdf-card { background: #2a1616; color: #ff8a80; border-color: #ff5252
 details.team { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
 details.team summary { cursor: pointer; font-size: .85em; color: var(--brand); font-weight: 600; }
 .team-one { margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; }
+
+/* auto routing */
+.route { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.route > span { flex: 0 0 82px; font-size: .85em; font-weight: 600; }
+.route > span small { display: block; font-weight: 400; font-size: .78em; color: var(--muted); line-height: 1.2; }
+.route .seg { flex: 1; margin: 0; }
+.seg.mini button { font-size: .78em; padding: 7px 2px; }
+.seg.mini button.nokey:not(.on) { opacity: .45; }

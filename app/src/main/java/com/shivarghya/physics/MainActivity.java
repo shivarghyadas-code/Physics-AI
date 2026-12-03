@@ -463,25 +463,64 @@ public final class MainActivity extends Activity {
         return m.optString("img").isEmpty() ? 0 : 1;
     }
 
+    /** The hardness of the chat's last question (Router.EASY / MEDIUM / HARD). */
+    private int levelOf(JSONObject chat) {
+        JSONObject q = lastUser(chat);
+        return Router.level(q.optString("mode", "ask"), q.optString("text"), countImages(q), q.optInt("marks"),
+                store.get("level"));
+    }
+
+    /** In a lesson or quiz, the AI that is already teaching keeps going, so the lesson stays consistent. */
+    private static String lessonAi(JSONObject chat) {
+        JSONObject q = lastUser(chat);
+        String mode = q.optString("mode");
+        if (!"teach".equals(mode) && !"quiz".equals(mode)) return null;
+        JSONArray ms = chat.optJSONArray("messages");
+        if (ms == null) return null;
+        boolean skippedQuestion = false;
+        for (int i = ms.length() - 1; i >= 0; i--) {
+            JSONObject m = ms.optJSONObject(i);
+            if (m == null) continue;
+            if ("user".equals(m.optString("role"))) {
+                if (!skippedQuestion) { skippedQuestion = true; continue; }
+                if (!mode.equals(m.optString("mode"))) return null;
+            } else if (skippedQuestion && !m.optBoolean("error") && !m.optString("ai").isEmpty()) {
+                return m.optString("ai");
+            }
+        }
+        return null;
+    }
+
     /**
-     * Which AIs answer this question, in order. With two or more keys in Auto mode, a hard problem goes to "team"
-     * first (all AIs solve it, then one checks their answers against each other); easy questions go to the main AI.
-     * If the team can't answer, the AIs are tried one by one.
+     * Which AIs answer this question, in order (the first answers; the next take over if it fails).
+     * Auto: the app judges how hard the question is and gives it to the one AI chosen for that level
+     * (and, if "all AIs on the hardest problems" is on, a hard problem goes to all of them together).
+     * All together: every AI solves it and the answers are compared.
      */
-    private List<String> plan(JSONObject chat) {
+    private List<String> plan(JSONObject chat, int level) {
         List<String> order = store.order();
         String ai = store.get("ai");
         if (order.size() < 2 || !("auto".equals(ai) || "all".equals(ai))) return order;
-        JSONObject q = lastUser(chat);
-        String mode = q.optString("mode", "ask");
-        boolean together = "all".equals(ai)
-                ? Router.teamable(mode)
-                : Router.hard(mode, q.optString("text"), countImages(q), q.optInt("marks"), store.get("level"));
-        if (!together) return order;
-        List<String> o = new ArrayList<>();
-        o.add("team");
-        o.addAll(order);
+        String mode = lastUser(chat).optString("mode", "ask");
+        if ("all".equals(ai)) {
+            if (!Router.teamable(mode)) return order;
+            List<String> o = new ArrayList<>();
+            o.add("team");
+            o.addAll(order);
+            return o;
+        }
+        List<String> o = new ArrayList<>(store.forLevel(level));
+        String keep = lessonAi(chat);
+        if (keep != null && store.has(keep)) { o.remove(keep); o.add(0, keep); }
+        else if (level == Router.HARD && "on".equals(store.get("teamhard")) && Router.teamable(mode)
+                && countImages(lastUser(chat)) <= 6) {
+            o.add(0, "team");
+        }
         return o;
+    }
+
+    private static String levelName(int level) {
+        return level == Router.EASY ? "easy" : level == Router.HARD ? "hard" : "medium";
     }
 
     private void teamStatus(String chatId, List<String> ais, String[] texts, String[] errs, String judge) {
@@ -599,9 +638,12 @@ public final class MainActivity extends Activity {
         final String id = chat.optString("id");
         final Gemini.Call call = new Gemini.Call();
         current = call;
-        final List<String> order = only != null ? java.util.Collections.singletonList(only) : plan(chat);
+        final boolean auto = only == null && "auto".equals(store.get("ai")) && store.keyCount() >= 2;
+        final int level = auto ? levelOf(chat) : 0;
+        final List<String> order = only != null ? java.util.Collections.singletonList(only) : plan(chat, level);
         final boolean second = only != null;
         js("App.onStart(" + q(id) + ")");
+        if (auto && !order.isEmpty()) js("App.onRoute(" + q(id) + "," + q(levelName(level)) + "," + q(order.get(0)) + ")");
         work.execute(() -> {
             final long[] lastPush = {0};
             final String[] partial = {""};
@@ -633,6 +675,7 @@ public final class MainActivity extends Activity {
                         String[] r = ask(ai, sys, conv, call, l, id);
                         reply.put("role", "model").put("text", r[0]).put("model", r[1]).put("ai", r[2]);
                         if (r[3] != null) reply.put("team", new JSONArray(r[3]));
+                        if (level > 0) reply.put("level", levelName(level));
                         if (second) reply.put("second", true);
                         markScript(forAi, reply, notes);
                         if (notes.length() > 0) reply.put("note", notes.toString());
@@ -684,7 +727,7 @@ public final class MainActivity extends Activity {
         public String init() {
             try {
                 JSONObject st = new JSONObject();
-                for (String n : new String[]{"lang", "level", "theme", "size", "ai", "cmodel", "first", "omodel"}) st.put(n, store.get(n));
+                for (String n : new String[]{"lang", "level", "theme", "size", "ai", "cmodel", "first", "omodel", "easy", "medium", "hard", "teamhard"}) st.put(n, store.get(n));
                 return new JSONObject().put("hasKey", store.ready()).put("hasGemini", store.hasKey())
                         .put("hasClaude", !store.claudeKey().isEmpty()).put("hasOpenai", store.has("openai"))
                         .put("settings", st).toString();
