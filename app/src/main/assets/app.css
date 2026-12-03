@@ -258,3 +258,26 @@ details.team summary { cursor: pointer; font-size: .85em; color: var(--brand); f
 .lv-chip.set { background: var(--brand-soft); border-style: solid; font-weight: 600; }
 .lv-opt .small { display: block; margin: 2px 0 0; }
 .lv-opt.on { border-color: var(--brand); background: var(--brand-soft); }
+
+/* question papers */
+.paper-sheet { max-height: 86vh; overflow-y: auto; }
+.seg.grid-p { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.seg.grid-p button { font-size: .82em; }
+.card.paper .qm, #printArea .qm { float: right; font-weight: 600; margin-left: 8px; }
+.card.paper p { overflow: hidden; }
+#printArea { display: none; }
+@media print {
+  @page { size: A4; margin: 16mm 15mm; }
+  html, body { background: #fff !important; color: #000 !important; height: auto !important; overflow: visible !important; }
+  body > *:not(#printArea) { display: none !important; }
+  #printArea { display: block !important; font-family: "Times New Roman", Georgia, serif; font-size: 12pt; line-height: 1.45; color: #000; }
+  #printArea p:first-child { text-align: center; font-size: 15pt; margin: 0 0 4pt; }
+  #printArea p:first-child + p, #printArea p:first-child + p + p { text-align: center; margin: 2pt 0; }
+  #printArea h3 { font-size: 12.5pt; border-bottom: 1px solid #000; padding-bottom: 2pt; margin: 14pt 0 6pt; }
+  #printArea p { margin: 5pt 0; overflow: hidden; page-break-inside: avoid; }
+  #printArea .qm { float: right; font-weight: bold; }
+  #printArea .newpage { page-break-before: always; }
+  #printArea hr { display: none; }
+  #printArea svg { max-width: 60%; height: auto; }
+  #printArea table { border-collapse: collapse; } #printArea td, #printArea th { border: 1px solid #000; padding: 2pt 5pt; }
+}

@@ -313,7 +313,7 @@ public final class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ asking Gemini
 
-    private static final String[] MODES = {"ask", "teach", "board", "quiz", "check"};
+    private static final String[] MODES = {"ask", "teach", "board", "quiz", "check", "paper"};
 
     private static String validMode(String m) {
         for (String x : MODES) if (x.equals(m)) return m;
@@ -697,6 +697,7 @@ public final class MainActivity extends Activity {
                         reply.put("role", "model").put("text", r[0]).put("model", r[1]).put("ai", r[2]);
                         if (r[3] != null) reply.put("team", new JSONArray(r[3]));
                         reply.put("level", levelName(level)).put("agent", Agents.name(level));
+                        if ("paper".equals(qmode)) reply.put("paper", true);
                         if (picked) reply.put("picked", true);
                         if (second) reply.put("second", true);
                         markScript(forAi, reply, notes);
@@ -1035,6 +1036,23 @@ public final class MainActivity extends Activity {
                     startActivity(go);
                 } catch (ActivityNotFoundException e) {
                     toast("No PDF viewer found. Install Google Drive or a PDF reader.");
+                }
+            });
+        }
+
+        /** "Save as PDF" for a question paper: Android's print screen, with the paper laid out for A4. */
+        @JavascriptInterface
+        public void printPaper(String title) {
+            main.post(() -> {
+                try {
+                    android.print.PrintManager pm = (android.print.PrintManager) getSystemService(PRINT_SERVICE);
+                    String name = (title == null || title.trim().isEmpty() ? "Question paper" : title.trim())
+                            .replaceAll("[\\\\/:*?\"<>|]", " ");
+                    pm.print(name, web.createPrintDocumentAdapter(name), new android.print.PrintAttributes.Builder()
+                            .setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4)
+                            .setMinMargins(android.print.PrintAttributes.Margins.NO_MARGINS).build());
+                } catch (RuntimeException e) {
+                    toast("Could not open the print screen: " + e.getMessage());
                 }
             });
         }

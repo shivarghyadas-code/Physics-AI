@@ -14,6 +14,8 @@ final class Agents {
 
     /** Extra instructions for the system prompt. Modes with their own format (check, quiz…) keep that format. */
     static String note(int level, String mode) {
+        if ("paper".equals(mode)) return "\n\n[AGENT: PAPER SETTER. You are an experienced WBCHSE paper setter. Check every "
+                + "question for correctness, clarity and the exact marks pattern before you finish.]";
         boolean free = Router.teamable(mode) && !"check".equals(mode);
         String follow = free ? "" : " Keep exactly the format the mode instructions in my message ask for; use this agent's "
                 + "care and style inside it.";

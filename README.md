@@ -66,3 +66,11 @@ decide. Each level has its own teaching agent:
   model (Claude Opus / ChatGPT Best) unless turned off in Settings.
 
 In Auto mode the level also chooses the AI (Easy/Medium/Hard rows in Settings).
+
+### 📝 Question paper maker
+
+Tap **📝 Question paper**: pick the WBCHSE pattern (Sem IV written paper with the official topic-wise marks, Sem III
+MCQ paper, the full-syllabus paper, or any other full marks), optional chapters, all-compulsory or OR choices, and
+answer key or paper only. The paper comes in board-booklet style (header, instructions, sections, right-aligned
+marks, marks check) with new questions every time; **📄 Save as PDF** lays it out on A4 through Android's print screen.
+You can also just type, e.g. "35 marks paper on Optics with answers".

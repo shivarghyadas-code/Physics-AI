@@ -62,6 +62,7 @@
       <button class="mode" data-mode="board">Exam answer</button>
       <button class="mode" data-mode="quiz">Quiz me</button>
       <button class="mode" data-mode="check">Check my work</button>
+      <button class="mode" data-mode="paper">📝 Question paper</button>
     </div>
     <div id="marksRow" hidden>
       <span>Marks:</span>
@@ -123,6 +124,40 @@
     <p class="small">Your choice is used for the next question, then it goes back to "Let the app decide".</p>
   </div>
 </div>
+
+<!-- Question paper maker -->
+<div id="paperSheet" class="sheet-wrap" hidden>
+  <div class="scrim" data-close></div>
+  <div class="sheet paper-sheet">
+    <b>📝 Make a question paper</b>
+    <p class="small">Board pattern and style (WBCHSE), new questions every time.</p>
+    <div class="seg grid-p" id="pPreset">
+        <button data-v="sem4">Sem IV · 35 marks</button>
+        <button data-v="sem3">Sem III · 35 MCQ</button>
+        <button data-v="full">Full syllabus · 70</button>
+        <button data-v="custom">Other marks</button>
+    </div>
+    <div id="pCustom" hidden>
+      <div class="range-row"><span>Full marks</span><input id="pMarks" type="number" inputmode="numeric" min="5" max="100" value="50">
+        <span>Time</span><input id="pTime" type="text" value="" placeholder="auto" style="width:90px"></div>
+    </div>
+    <input id="pChapters" class="key-input" type="text" placeholder="Chapters (optional) — empty = full syllabus">
+    <p class="small">Questions:</p>
+    <div class="seg" id="pChoice">
+      <button data-v="all">All compulsory</button>
+      <button data-v="or">With choices (OR)</button>
+    </div>
+    <p class="small">Answers:</p>
+    <div class="seg" id="pAns">
+      <button data-v="yes">Answer key at the end</button>
+      <button data-v="no">Paper only</button>
+    </div>
+    <button class="pill primary wide" id="pMake">Make the paper</button>
+  </div>
+</div>
+
+<!-- what "Save as PDF" prints -->
+<div id="printArea"></div>
 
 <!-- Photo source sheet -->
 <div id="photoSheet" class="sheet-wrap" hidden>

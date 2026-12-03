@@ -142,6 +142,30 @@ final class Tutor {
                     + "show the running score like \"Score: 3/4\", then ask the next question. After 10 questions, or if I "
                     + "say stop, give my final score, my weak points and what to revise.]";
         }
+        if ("paper".equals(mode)) {
+            return "[QUESTION PAPER MODE: write a complete model question paper in the WBCHSE Higher Secondary board "
+                    + "question-booklet style, following EXACTLY the pattern, full marks, time and syllabus in my message "
+                    + "(topic-wise counts and marks must match it exactly; if I gave only full marks, design a WBCHSE-style "
+                    + "paper whose marks add up to exactly that). Format, strictly:\n"
+                    + "- Start with: **MODEL QUESTION PAPER** (bold, alone), then a line like \"Class XII · Semester IV · "
+                    + "SUBJECT\", then \"Full Marks: 35 · Time: 2 Hours\".\n"
+                    + "- Then ### General Instructions as a short list (figures in the right-hand margin indicate full "
+                    + "marks; candidates should answer in their own words; internal choice or 'all questions are "
+                    + "compulsory' as I asked; neat diagrams wherever necessary).\n"
+                    + "- Each section as a ### heading, e.g. \"### Section A — Short Answer Type I\", followed by a line "
+                    + "like \"*Answer all questions. 2 × 5 = 10*\".\n"
+                    + "- Each question as a paragraph starting with its bold number, ending with its marks in square "
+                    + "brackets, e.g. \"**1.** State Brewster's law. [2]\". Sub-parts as (a), (b) or (i), (ii), each with "
+                    + "its own marks [1] when split. Internal choices as a separate line **OR** followed by the alternative "
+                    + "question with the same number. MCQs: options (A) (B) (C) (D) on their own lines, marks [1].\n"
+                    + "- New, correct, clearly worded questions at real board level, mixing NCERT-based, previous-year-style, "
+                    + "numerical/derivation/reasoning types the board likes; no repeats; every question solvable with the "
+                    + "data given; figures as svg where a question needs one.\n"
+                    + "- If I want answers: after the paper write a line \"---\", then ### Answer Key & Marking Scheme "
+                    + "with each answer step-wise and the marks for each step (MCQs: just the option and one line why).\n"
+                    + "- Last line: \"Marks check: Section A … + Section B … + … = total\" and make sure it equals the "
+                    + "full marks.]";
+        }
         if ("check".equals(mode)) {
             return checkNote(level, photos);
         }
