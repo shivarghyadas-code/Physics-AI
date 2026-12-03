@@ -461,6 +461,8 @@ public final class MainActivity extends Activity {
     private static int countImages(JSONObject m) {
         JSONArray a = m.optJSONArray("imgs");
         if (a != null && a.length() > 0) return a.length();
+        JSONObject pdf = m.optJSONObject("pdf");   // PDF pages picked but not drawn yet
+        if (pdf != null) return Math.max(1, pdf.optInt("to") - pdf.optInt("from") + 1);
         return m.optString("img").isEmpty() ? 0 : 1;
     }
 
