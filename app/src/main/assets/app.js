@@ -204,7 +204,7 @@
     Booklet.make(m, {
       render: (t) => PhysicsRender.render(t, false),
       fit: null,
-      subject: SUBJ, app: 'Physics AI',
+      subject: SUBJ, short: 'PHYS', app: 'Physics AI',
       send: (i, n, b64) => call('paperPage', i, n, b64),
       done: (n) => call('paperDone', chatId, index, n),
       progress: (t) => toast(t)
@@ -250,7 +250,7 @@
       opus: 'Opus: strongest and about twice the price of Sonnet. For the hardest JEE problems.'
     }[S.settings.cmodel] || '';
     $$('.key-card').forEach((c) => c.classList.toggle('off', !multi() && c.dataset.ai !== S.settings.ai));
-    $$('.seg').forEach((seg) => {
+    $$('.seg[data-setting]').forEach((seg) => {
       const v = S.settings[seg.dataset.setting];
       seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
     });
@@ -717,7 +717,7 @@
     });
 
     // settings
-    $$('.seg').forEach((seg) => seg.querySelectorAll('button').forEach((b) => {
+    $$('.seg[data-setting]').forEach((seg) => seg.querySelectorAll('button').forEach((b) => {
       b.onclick = () => {
         S.settings[seg.dataset.setting] = b.dataset.v;
         call('setSetting', seg.dataset.setting, b.dataset.v);
