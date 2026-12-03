@@ -61,6 +61,30 @@ final class Store {
         return o;
     }
 
+    /**
+     * The next question-paper booklet: Q.B. Sl. No. (counts up), a Serial No. printed on every page, a paper code.
+     * The serial number is what the student writes on the answer script, so the app can find the paper again.
+     */
+    synchronized org.json.JSONObject newBooklet(String sem) {
+        int qb = Math.max(1, p.getInt("bookletNo", 0) + 1);
+        p.edit().putInt("bookletNo", qb).apply();
+        String serial = String.format(java.util.Locale.US, "%07d", 83500 + 7 * qb);
+        String nn = qb < 100 ? String.format(java.util.Locale.US, "%02d", qb) : String.valueOf(qb);
+        try {
+            return new org.json.JSONObject().put("qb", String.format(java.util.Locale.US, "%03d", qb)).put("serial", serial)
+                    .put("code", "MQP/" + sem + "/27" + nn + "(P)").put("centre", "118");
+        } catch (org.json.JSONException e) {
+            return new org.json.JSONObject();
+        }
+    }
+
+    /** Remembers which chat holds the paper with this serial number. */
+    void rememberBooklet(String serial, String qb, String chatId) {
+        p.edit().putString("bk_" + serial, chatId).putString("bkq_" + Integer.parseInt(qb), serial).apply();
+    }
+    String bookletChat(String serial) { return p.getString("bk_" + serial, null); }
+    String bookletSerial(int qb) { return p.getString("bkq_" + qb, null); }
+
     /** Number of AIs with a key. */
     int keyCount() { return keyed().size(); }
 

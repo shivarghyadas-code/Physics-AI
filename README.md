@@ -74,3 +74,8 @@ MCQ paper, the full-syllabus paper, or any other full marks), optional chapters,
 answer key or paper only. The paper comes in board-booklet style (header, instructions, sections, right-aligned
 marks, marks check) with new questions every time; **📄 Save as PDF** lays it out on A4 through Android's print screen.
 You can also just type, e.g. "35 marks paper on Optics with answers".
+
+**Booklet PDF:** every paper is saved as an A4 PDF booklet automatically — cover page with Q.B. Sl. No., Serial No.,
+paper code and centre no., instructions and the examiner's marks cage; the numbers on every page; page x of y; answer
+key on new pages. Write the Serial No. on your answer script (or tap *✍️ Check my answers*): in Check my work the app
+finds that paper and marks your script against it, question by question.

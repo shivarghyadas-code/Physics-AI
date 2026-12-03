@@ -172,6 +172,45 @@
     root.querySelectorAll('h2, h3').forEach((h) => { if (/answer key/i.test(h.textContent)) h.classList.add('newpage'); });
   }
 
+  // ---- question-paper booklet PDF
+  function bookletCard(m, index) {
+    const b = m.booklet || {};
+    const c = document.createElement('div');
+    c.className = 'pdf-card bk-card';
+    c.innerHTML = '<span class="big">📘</span><div class="t"><b>Question paper booklet</b>'
+      + (b.serial ? 'Q.B. Sl. No. ' + esc(b.qb) + ' · Serial No. ' + esc(b.serial) : 'Board-style PDF')
+      + '</div><div class="bk-btns"></div>';
+    const btns = c.querySelector('.bk-btns');
+    const btn = (t, f) => { const x = document.createElement('button'); x.textContent = t; x.onclick = f; btns.appendChild(x); };
+    if (m.qpdf) {
+      btn('Open', () => call('openPdf', S.chatId, index, false));
+      btn('Share', () => call('openPdf', S.chatId, index, true));
+    } else {
+      btn(S.bookletBusy ? 'Making…' : 'Make PDF', () => makeBooklet(m, index));
+    }
+    btn('✍️ Check my answers', () => {
+      setMode('check', true);
+      $('#input').value = 'My answer script for Model Question Paper Serial No. ' + (b.serial || '') + ' (Q.B. Sl. No. '
+        + (b.qb || '') + '). Check it against this paper.';
+      autoGrow();
+      $('#photoSheet').hidden = false;
+    });
+    return c;
+  }
+  function makeBooklet(m, index) {
+    if (S.bookletBusy || !window.Booklet) return;
+    S.bookletBusy = true;
+    const chatId = S.chatId;
+    Booklet.make(m, {
+      render: (t) => PhysicsRender.render(t, false),
+      fit: null,
+      subject: SUBJ, app: 'Physics AI',
+      send: (i, n, b64) => call('paperPage', i, n, b64),
+      done: (n) => call('paperDone', chatId, index, n),
+      progress: (t) => toast(t)
+    }).catch((e) => { S.bookletBusy = false; toast('Could not make the PDF: ' + e.message); });
+  }
+
   function applyLook() {
     const r = document.documentElement;
     r.classList.toggle('dark', S.settings.theme === 'dark');
@@ -249,7 +288,7 @@
         pc.querySelector('.open').onclick = () => call('openPdf', S.chatId, index, false);
         pc.querySelector('.share').onclick = () => call('openPdf', S.chatId, index, true);
       }
-      if (m.paper && !m.error) { card.classList.add('paper'); markPaper(card); }
+      if (m.paper && !m.error) { card.classList.add('paper'); markPaper(card); card.insertBefore(bookletCard(m, index), card.children[1] || null); }
       if (m.team && !m.error) appendTeam(card, m);
       addActs(wrap, m, index);
     }
@@ -282,7 +321,6 @@
     const isLast = index === S.msgs.length - 1;
     const add = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; a.appendChild(b); };
     if (!m.error) {
-      if (m.paper) { add('📄 Save as PDF', () => printPaper(m)); a.lastChild.className = 'other'; }
       add('Copy', () => { call('copy', m.text); toast('Copied'); });
       add('Share', () => call('share', m.text));
     }
@@ -421,6 +459,15 @@
       if (note) note.textContent = lv + ' → ' + (agent || 'teacher') + ' · '
         + (ai === 'team' ? 'all AIs together…' : aiLong(ai, level) + ' is working…');
     },
+    /** the booklet PDF is saved (json = the updated chat), or failed (json = '') */
+    onPaperPdf(chatId, index, json) {
+      S.bookletBusy = false;
+      if (!json || chatId !== S.chatId) return;
+      S.msgs = JSON.parse(json).messages || [];
+      renderAll();
+      toast('PDF ready — Q.B. booklet saved');
+      call('openPdf', chatId, index, false);
+    },
     onDelta(chatId, fullText) {
       if (chatId !== S.chatId || !S.liveEl) return;
       S.liveText = fullText;
@@ -433,6 +480,8 @@
       S.msgs = c.messages || [];
       S.liveEl = null;
       renderAll();
+      const lastIdx = S.msgs.length - 1, lastMsg = S.msgs[lastIdx];
+      if (lastMsg && lastMsg.paper && lastMsg.booklet && !lastMsg.qpdf && !lastMsg.error) setTimeout(() => makeBooklet(lastMsg, lastIdx), 300);
       // keep the start of the new answer in view instead of jumping to its end
       const last = $('#msgs').lastElementChild;
       if (last) last.scrollIntoView({ block: 'start' });

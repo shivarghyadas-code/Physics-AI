@@ -377,6 +377,10 @@ public final class MainActivity extends Activity {
                             : "Solve or explain the physics question in the photo.";
                 }
                 String note = Tutor.modeNote(mode, m.optInt("marks"), level, names.size());
+                if ("check".equals(mode)) {
+                    String bk = bookletNote(m.optString("text"));
+                    if (!bk.isEmpty()) note = (note.isEmpty() ? "" : note + "\n\n") + bk;
+                }
                 parts.put(new JSONObject().put("text", note.isEmpty() ? text : text + "\n\n" + note));
             } else {
                 String t = m.optString("text");
@@ -422,6 +426,43 @@ public final class MainActivity extends Activity {
             if (notes.length() > 0) notes.append(' ');
             notes.append("(Could not draw the red-ink marked script: ").append(e.getMessage()).append(")");
         }
+    }
+
+    private static final java.util.regex.Pattern SERIAL = java.util.regex.Pattern.compile("\\b(0\\d{6})\\b");
+    private static final java.util.regex.Pattern QBNO = java.util.regex.Pattern.compile(
+            "(?i)(?:q\\.?\\s*b\\.?\\s*(?:sl\\.?\\s*)?no\\.?|booklet\\s*(?:no\\.?|number)?|model\\s*paper|paper\\s*no\\.?)\\s*[:#-]?\\s*(\\d{1,3})\\b");
+
+    /**
+     * If the student's message names the Serial No. or Q.B. Sl. No. of a paper this app made, the paper and its
+     * answer key go with the answer script, so the AI marks it against exactly that paper.
+     */
+    private String bookletNote(String text) {
+        if (text == null || text.isEmpty()) return "";
+        String serial = null;
+        java.util.regex.Matcher m = SERIAL.matcher(text);
+        if (m.find()) serial = m.group(1);
+        if (serial == null || store.bookletChat(serial) == null) {
+            java.util.regex.Matcher q2 = QBNO.matcher(text);
+            if (q2.find()) serial = store.bookletSerial(Integer.parseInt(q2.group(1)));
+        }
+        if (serial == null) return "";
+        String chatId = store.bookletChat(serial);
+        JSONObject c = chatId == null ? null : chats.load(chatId);
+        JSONArray ms = c == null ? null : c.optJSONArray("messages");
+        if (ms == null) return "";
+        for (int i = 0; i < ms.length(); i++) {
+            JSONObject x = ms.optJSONObject(i);
+            JSONObject bk = x == null ? null : x.optJSONObject("booklet");
+            if (bk == null || !serial.equals(bk.optString("serial"))) continue;
+            String paper = x.optString("text");
+            if (paper.length() > 60000) paper = paper.substring(0, 60000);
+            return "[THIS ANSWER SCRIPT IS FOR MY MODEL QUESTION PAPER Q.B. Sl. No. " + bk.optString("qb") + " (Serial No. "
+                    + serial + ", Paper Code " + bk.optString("code") + "). The full paper, with its answer key and marking "
+                    + "scheme if it has one, is below. Mark strictly against THIS paper: use its question numbers, its full "
+                    + "marks for each question and its marking scheme; if I attempted a question that is not in the paper, "
+                    + "say so.\n=== PAPER ===\n" + paper + "\n=== END OF PAPER ===]";
+        }
+        return "";
     }
 
     private static String aiName(String ai) {
@@ -697,7 +738,15 @@ public final class MainActivity extends Activity {
                         reply.put("role", "model").put("text", r[0]).put("model", r[1]).put("ai", r[2]);
                         if (r[3] != null) reply.put("team", new JSONArray(r[3]));
                         reply.put("level", levelName(level)).put("agent", Agents.name(level));
-                        if ("paper".equals(qmode)) reply.put("paper", true);
+                        if ("paper".equals(qmode)) {
+                            reply.put("paper", true);
+                            String qt = lastUser(chat).optString("text");
+                            String sem = qt.contains("Semester III") ? "SEM-III" : qt.contains("Semester IV") ? "SEM-IV"
+                                    : qt.toLowerCase(java.util.Locale.ROOT).contains("full syllabus") ? "FULL" : "PRAC";
+                            JSONObject bk = store.newBooklet(sem);
+                            reply.put("booklet", bk);
+                            store.rememberBooklet(bk.optString("serial"), bk.optString("qb"), id);
+                        }
                         if (picked) reply.put("picked", true);
                         if (second) reply.put("second", true);
                         markScript(forAi, reply, notes);
@@ -1018,6 +1067,7 @@ public final class MainActivity extends Activity {
             JSONArray ms = c == null ? null : c.optJSONArray("messages");
             JSONObject m = ms == null ? null : ms.optJSONObject(index);
             String name = m == null ? "" : m.optString("pdf");
+            if (name.isEmpty() && m != null) name = m.optString("qpdf");
             if (chats.image(chatId, name) == null) { toast("The marked script was not found."); return; }
             Uri u = PhotoProvider.imageUri(chatId, name);
             Intent i;
@@ -1036,6 +1086,70 @@ public final class MainActivity extends Activity {
                     startActivity(go);
                 } catch (ActivityNotFoundException e) {
                     toast("No PDF viewer found. Install Google Drive or a PDF reader.");
+                }
+            });
+        }
+
+        /** One page picture of the question-paper booklet (JPEG, base64), page i of total. */
+        @JavascriptInterface
+        public boolean paperPage(int i, int total, String b64) {
+            try {
+                File dir = new File(getCacheDir(), "booklet");
+                //noinspection ResultOfMethodCallIgnored
+                dir.mkdirs();
+                if (i == 0) {
+                    File[] old = dir.listFiles();
+                    if (old != null) for (File f : old) {
+                        //noinspection ResultOfMethodCallIgnored
+                        f.delete();
+                    }
+                }
+                try (java.io.FileOutputStream o = new java.io.FileOutputStream(new File(dir, i + ".jpg"))) {
+                    o.write(Base64.decode(b64, Base64.DEFAULT));
+                }
+                return true;
+            } catch (IOException | RuntimeException e) {
+                return false;
+            }
+        }
+
+        /** All pages drawn: save the booklet PDF with the chat and show it. */
+        @JavascriptInterface
+        public void paperDone(String chatId, int index, int total) {
+            work.execute(() -> {
+                try {
+                    JSONObject chat = chats.load(chatId);
+                    JSONObject m = chat == null ? null : chat.getJSONArray("messages").optJSONObject(index);
+                    if (m == null) throw new IOException("The paper was not found.");
+                    File dir = new File(getCacheDir(), "booklet");
+                    String name = "q" + System.currentTimeMillis() + ".pdf";
+                    File out = new File(chats.imageDir(chatId), name);
+                    try (java.io.OutputStream os = new java.io.BufferedOutputStream(new java.io.FileOutputStream(out), 1 << 16)) {
+                        JpegPdf pdf = new JpegPdf(os, total);
+                        for (int i = 0; i < total; i++) {
+                            File f = new File(dir, i + ".jpg");
+                            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                            o.inJustDecodeBounds = true;
+                            android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+                            if (o.outWidth <= 0) throw new IOException("Page " + (i + 1) + " is missing.");
+                            pdf.addPage(Chats.readAll(f), o.outWidth, o.outHeight);
+                        }
+                        pdf.finish();
+                    }
+                    String oldPdf = m.optString("qpdf");
+                    if (!oldPdf.isEmpty()) {
+                        File old = chats.image(chatId, oldPdf);
+                        if (old != null) {
+                            //noinspection ResultOfMethodCallIgnored
+                            old.delete();
+                        }
+                    }
+                    m.put("qpdf", name);
+                    chats.save(chat);
+                    js("App.onPaperPdf(" + q(chatId) + "," + index + "," + q(chats.toScreen(chat)) + ")");
+                } catch (Exception e) {
+                    toast("Could not make the PDF: " + e.getMessage());
+                    js("App.onPaperPdf(" + q(chatId) + "," + index + ",'')");
                 }
             });
         }

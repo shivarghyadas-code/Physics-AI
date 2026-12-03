@@ -139,7 +139,7 @@ final class Chats {
 
     /** A saved photo (p123.jpg, p123_4.jpg) or marked script (m123.pdf) of a chat, or null. */
     File image(String chatId, String name) {
-        if (!validId(chatId) || name == null || !name.matches("p[0-9]+(_[0-9]+)?\\.jpg|m[0-9]+\\.pdf")) return null;
+        if (!validId(chatId) || name == null || !name.matches("p[0-9]+(_[0-9]+)?\\.jpg|[mq][0-9]+\\.pdf")) return null;
         File f = new File(new File(imgRoot, chatId), name);
         return f.exists() ? f : null;
     }
