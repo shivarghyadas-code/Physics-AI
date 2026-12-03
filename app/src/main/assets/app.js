@@ -43,9 +43,9 @@
 
   const S = {
     chatId: '', msgs: [], mode: 'ask', marks: 3, attached: 0, busy: false,
-    settings: { lang: 'en', level: 'board', theme: 'light', size: 'm', ai: 'auto', cmodel: 'sonnet', first: 'claude', omodel: 'smart', easy: 'gemini', medium: 'openai', hard: 'claude', teamhard: 'off' }, hasKey: false,
+    settings: { lang: 'en', level: 'board', theme: 'light', size: 'm', ai: 'auto', cmodel: 'sonnet', first: 'claude', omodel: 'smart', easy: 'gemini', medium: 'openai', hard: 'claude', teamhard: 'off', strong: 'on' }, hasKey: false,
     keys: { claude: false, openai: false, gemini: false },
-    liveEl: null, liveText: '', raf: 0
+    liveEl: null, liveText: '', raf: 0, nextLv: ''
   };
 
   // ------------------------------------------------------------------ helpers
@@ -79,6 +79,42 @@
       return 'Auto';
     }
     return S.settings.ai === 'claude' ? cname : NAMES[S.settings.ai] || 'Gemini';
+  }
+
+  const LV = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
+  const AGENT = { easy: 'Quick tutor', medium: 'Step-by-step teacher', hard: 'Expert solver' };
+  /** which AI answers a question of this level, with the current settings */
+  function aiFor(lv) {
+    const have = ['claude', 'openai', 'gemini'].filter((k) => S.keys[k]);
+    if (!have.length) return '';
+    if (S.settings.ai === 'auto' && have.length >= 2) {
+      const want = S.settings[lv];
+      const pick = S.keys[want] ? want
+        : ({ easy: ['gemini', 'openai', 'claude'], medium: ['openai', 'claude', 'gemini'], hard: ['claude', 'openai', 'gemini'] }[lv]).find((k) => S.keys[k]);
+      return pick;
+    }
+    if (S.settings.ai === 'all') return S.settings.first;
+    return S.keys[S.settings.ai] ? S.settings.ai : have[0];
+  }
+  function aiLong(ai, lv) {
+    if (!ai) return '';
+    const strong = lv === 'hard' && S.settings.strong === 'on';
+    return NAMES[ai] + (strong && ai === 'claude' ? ' Opus' : strong && ai === 'openai' ? ' Best' : '');
+  }
+  function setNextLv(lv) {
+    S.nextLv = lv;
+    const b = $('#lvBtn');
+    b.textContent = lv ? { easy: '🟢 Easy', medium: '🟡 Medium', hard: '🔴 Hard' }[lv] : '🎯 Auto';
+    b.classList.toggle('set', !!lv);
+  }
+  function openLvSheet() {
+    $$('#lvSheet [data-sub]').forEach((el) => {
+      const lv = el.dataset.sub;
+      el.textContent = lv ? AGENT[lv] + ' · ' + aiLong(aiFor(lv), lv)
+        : 'The app reads the question and picks the level, the teaching agent and the AI';
+    });
+    $$('#lvSheet .lv-opt').forEach((b) => b.classList.toggle('on', b.dataset.lv === S.nextLv));
+    $('#lvSheet').hidden = false;
   }
 
   function applyLook() {
@@ -150,7 +186,7 @@
       const card = wrap.querySelector('.card');
       const who = aiLabel(m);
       const head = who ? '<div class="ai-label ' + (m.ai || '') + '"><i></i>' + esc(who)
-        + (m.second ? ' · second opinion' : '') + (m.level ? ' · ' + ({ easy: 'easy question', medium: 'medium problem', hard: 'hard problem' }[m.level] || m.level) : '') + (m.team ? teamBadge(m) : '') + '</div>' : '';
+        + (m.second ? ' · second opinion' : '') + (m.level ? ' · ' + (m.agent || m.level) + ' · ' + m.level + (m.picked ? ' (your pick)' : '') : '') + (m.team ? teamBadge(m) : '') + '</div>' : '';
       if (m.error) card.innerHTML = head + '<p>⚠️ ' + esc(m.text) + '</p>';
       else card.innerHTML = head + (m.note ? '<p class="ai-note">' + esc(m.note) + '</p>' : '') + pdfCard(m) + PhysicsRender.render(m.text, false);
       const pc = card.querySelector('.pdf-card');
@@ -283,7 +319,9 @@
       toast('Add photos or a PDF of your written answers (📷), or type your full answer');
       return;
     }
+    call('setNextLevel', S.nextLv);
     const ok = call('send', S.chatId || '', text, S.mode, S.mode === 'board' ? S.marks : 0);
+    if (ok) setNextLv('');
     if (ok === false) return;
     $('#input').value = ''; autoGrow();
     clearAttachUi();
@@ -319,11 +357,12 @@
       scrollDown(false);
     },
     /** Auto mode: how hard the question looked, and which AI got it */
-    onRoute(chatId, level, ai) {
+    onRoute(chatId, level, ai, agent) {
       if (chatId !== S.chatId || !S.liveEl || S.liveText) return;
       const note = S.liveEl.querySelector('.thinking-note');
       const lv = { easy: 'Easy question', medium: 'Medium problem', hard: 'Hard problem' }[level] || 'Question';
-      if (note) note.textContent = ai === 'team' ? lv + ' → all AIs together…' : lv + ' → ' + (NAMES[ai] || ai) + ' is thinking…';
+      if (note) note.textContent = lv + ' → ' + (agent || 'teacher') + ' · '
+        + (ai === 'team' ? 'all AIs together…' : aiLong(ai, level) + ' is working…');
     },
     onDelta(chatId, fullText) {
       if (chatId !== S.chatId || !S.liveEl) return;
@@ -377,6 +416,7 @@
     toast,
     back() {
       // Android back button. Return true if we handled it.
+      if (!$('#lvSheet').hidden) { $('#lvSheet').hidden = true; return true; }
       if (!$('#settings').hidden) { closeSettings(); return true; }
       if (!$('#rangeSheet').hidden) { closeRange(); return true; }
       if (!$('#drawer').hidden) { $('#drawer').hidden = true; return true; }
@@ -546,6 +586,9 @@
     $('#micBtn').onclick = () => { $('#micBtn').classList.add('listening'); call('voice', S.settings.lang); };
     $('#input').addEventListener('input', autoGrow);
     $$('.mode').forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
+    $('#lvBtn').onclick = openLvSheet;
+    $$('#lvSheet .lv-opt').forEach((b) => { b.onclick = () => { setNextLv(b.dataset.lv); $('#lvSheet').hidden = true; }; });
+    $$('#lvSheet [data-close]').forEach((x) => { x.onclick = () => { $('#lvSheet').hidden = true; }; });
     $$('.mk').forEach((b) => { b.onclick = () => setMarks(+b.dataset.m); });
     $$('.starter[data-q]').forEach((b) => {
       b.onclick = () => {

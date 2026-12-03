@@ -45,6 +45,7 @@ public final class MainActivity extends Activity {
     private WebView web;
     private Store store;
     private Chats chats;
+    private volatile String nextLevel = "";
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private final ExecutorService photos = Executors.newSingleThreadExecutor();
@@ -463,9 +464,15 @@ public final class MainActivity extends Activity {
         return m.optString("img").isEmpty() ? 0 : 1;
     }
 
-    /** The hardness of the chat's last question (Router.EASY / MEDIUM / HARD). */
+    /** The hardness of the chat's last question (Router.EASY / MEDIUM / HARD): the student's choice, or judged. */
     private int levelOf(JSONObject chat) {
         JSONObject q = lastUser(chat);
+        switch (q.optString("hard")) {
+            case "easy": return Router.EASY;
+            case "medium": return Router.MEDIUM;
+            case "hard": return Router.HARD;
+            default: break;
+        }
         return Router.level(q.optString("mode", "ask"), q.optString("text"), countImages(q), q.optInt("marks"),
                 store.get("level"));
     }
@@ -639,11 +646,17 @@ public final class MainActivity extends Activity {
         final Gemini.Call call = new Gemini.Call();
         current = call;
         final boolean auto = only == null && "auto".equals(store.get("ai")) && store.keyCount() >= 2;
-        final int level = auto ? levelOf(chat) : 0;
-        final List<String> order = only != null ? java.util.Collections.singletonList(only) : plan(chat, level);
+        final int level = levelOf(chat);   // every question gets the teaching agent for its level
+        final String qmode = lastUser(chat).optString("mode", "ask");
+        final boolean picked = !lastUser(chat).optString("hard").isEmpty();
+        final boolean strong = level == Router.HARD && "on".equals(store.get("strong"));
+        final List<String> order = only != null ? java.util.Collections.singletonList(only)
+                : auto ? plan(chat, level) : plan(chat, Router.MEDIUM);
         final boolean second = only != null;
         js("App.onStart(" + q(id) + ")");
-        if (auto && !order.isEmpty()) js("App.onRoute(" + q(id) + "," + q(levelName(level)) + "," + q(order.get(0)) + ")");
+        if (!order.isEmpty()) {
+            js("App.onRoute(" + q(id) + "," + q(levelName(level)) + "," + q(order.get(0)) + "," + q(Agents.name(level)) + ")");
+        }
         work.execute(() -> {
             final long[] lastPush = {0};
             final String[] partial = {""};
@@ -660,7 +673,7 @@ public final class MainActivity extends Activity {
                     }
                 }
                 JSONArray conv = contents(forAi);
-                String sys = Tutor.system(store.get("level"), store.get("lang"));
+                String sys = Tutor.system(store.get("level"), store.get("lang")) + Agents.note(level, qmode);
                 Gemini.Listener l = soFar -> {
                     partial[0] = soFar;
                     long now = System.currentTimeMillis();
@@ -672,10 +685,17 @@ public final class MainActivity extends Activity {
                 for (int i = 0; i < order.size(); i++) {
                     String ai = order.get(i);
                     try {
-                        String[] r = ask(ai, sys, conv, call, l, id);
+                        if (strong) store.tier.set("best");
+                        String[] r;
+                        try {
+                            r = ask(ai, sys, conv, call, l, id);
+                        } finally {
+                            store.tier.remove();
+                        }
                         reply.put("role", "model").put("text", r[0]).put("model", r[1]).put("ai", r[2]);
                         if (r[3] != null) reply.put("team", new JSONArray(r[3]));
-                        if (level > 0) reply.put("level", levelName(level));
+                        reply.put("level", levelName(level)).put("agent", Agents.name(level));
+                        if (picked) reply.put("picked", true);
                         if (second) reply.put("second", true);
                         markScript(forAi, reply, notes);
                         if (notes.length() > 0) reply.put("note", notes.toString());
@@ -727,7 +747,7 @@ public final class MainActivity extends Activity {
         public String init() {
             try {
                 JSONObject st = new JSONObject();
-                for (String n : new String[]{"lang", "level", "theme", "size", "ai", "cmodel", "first", "omodel", "easy", "medium", "hard", "teamhard"}) st.put(n, store.get(n));
+                for (String n : new String[]{"lang", "level", "theme", "size", "ai", "cmodel", "first", "omodel", "easy", "medium", "hard", "teamhard", "strong"}) st.put(n, store.get(n));
                 return new JSONObject().put("hasKey", store.ready()).put("hasGemini", store.hasKey())
                         .put("hasClaude", !store.claudeKey().isEmpty()).put("hasOpenai", store.has("openai"))
                         .put("settings", st).toString();
@@ -806,6 +826,10 @@ public final class MainActivity extends Activity {
         }
 
         // ---------- asking
+        /** The hardness the student chose for the next question: easy | medium | hard, or "" to let the app decide. */
+        @JavascriptInterface
+        public void setNextLevel(String lv) { nextLevel = lv != null && lv.matches("easy|medium|hard") ? lv : ""; }
+
         @JavascriptInterface
         public boolean send(String chatId, String text, String mode, int marks) {
             if (current != null) return false;
@@ -822,6 +846,9 @@ public final class MainActivity extends Activity {
             try {
                 JSONObject m = new JSONObject().put("role", "user").put("text", t).put("mode", validMode(mode))
                         .put("marks", Math.max(0, Math.min(10, marks))).put("time", System.currentTimeMillis());
+                String lv = nextLevel;
+                nextLevel = "";
+                if (lv.matches("easy|medium|hard")) m.put("hard", lv);
                 List<File> pend = pending();
                 JSONArray imgs = new JSONArray();
                 if (!pend.isEmpty()) {

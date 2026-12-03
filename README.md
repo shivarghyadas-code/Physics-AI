@@ -53,3 +53,16 @@ AI fails, the next one answers. Each answer shows the level and which AI answere
 
 Optional: *Hardest problems → All AIs together* (all AIs solve it, the main AI compares their answers), or
 *All together* for every question. You can also pick just one AI.
+
+### Hardness level and teaching agents
+
+Tap **🎯 Auto** (left of the modes) to say how hard your next question is — Easy, Medium or Hard — or let the app
+decide. Each level has its own teaching agent:
+
+- 🟢 **Quick tutor** (easy): short, simple explanation, one example, a check question.
+- 🟡 **Step-by-step teacher** (medium): given/asked, method and why, every step with its reason, common mistake,
+  one practice question.
+- 🔴 **Expert solver** (hard): understand → plan → solve → verify independently → key insight. Uses the strongest
+  model (Claude Opus / ChatGPT Best) unless turned off in Settings.
+
+In Auto mode the level also chooses the AI (Easy/Medium/Hard rows in Settings).

@@ -251,3 +251,10 @@ details.team summary { cursor: pointer; font-size: .85em; color: var(--brand); f
 .route .seg { flex: 1; margin: 0; }
 .seg.mini button { font-size: .78em; padding: 7px 2px; }
 .seg.mini button.nokey:not(.on) { opacity: .45; }
+
+/* hardness chip and sheet */
+.lv-chip { flex: none; font-size: .82em; padding: 5px 11px; border-radius: 16px; border: 1px dashed var(--brand);
+  color: var(--brand); margin-right: 4px; }
+.lv-chip.set { background: var(--brand-soft); border-style: solid; font-weight: 600; }
+.lv-opt .small { display: block; margin: 2px 0 0; }
+.lv-opt.on { border-color: var(--brand); background: var(--brand-soft); }

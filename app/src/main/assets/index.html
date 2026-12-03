@@ -56,6 +56,7 @@
 
   <footer id="composer">
     <div id="modes" role="tablist">
+      <button id="lvBtn" class="lv-chip" aria-label="How hard is the question">🎯 Auto</button>
       <button class="mode on" data-mode="ask">Ask</button>
       <button class="mode" data-mode="teach">Teach me</button>
       <button class="mode" data-mode="board">Exam answer</button>
@@ -108,6 +109,19 @@
     <div id="chatList"></div>
     <p class="privacy">🔒 Chats are saved only on this phone.</p>
   </aside>
+</div>
+
+<!-- How hard is the next question: picks the teaching agent (and, in Auto, the AI) -->
+<div id="lvSheet" class="sheet-wrap" hidden>
+  <div class="scrim" data-close></div>
+  <div class="sheet">
+    <b>How hard is your question?</b>
+    <button class="row-btn lv-opt" data-lv="">🎯 Let the app decide <span class="small" data-sub=""></span></button>
+    <button class="row-btn lv-opt" data-lv="easy">🟢 Easy <span class="small" data-sub="easy"></span></button>
+    <button class="row-btn lv-opt" data-lv="medium">🟡 Medium <span class="small" data-sub="medium"></span></button>
+    <button class="row-btn lv-opt" data-lv="hard">🔴 Hard <span class="small" data-sub="hard"></span></button>
+    <p class="small">Your choice is used for the next question, then it goes back to "Let the app decide".</p>
+  </div>
 </div>
 
 <!-- Photo source sheet -->
@@ -178,6 +192,11 @@
           <button data-v="off">One AI</button>
           <button data-v="on">All AIs together</button>
         </div>
+      </div>
+      <p class="small" style="margin-top:12px">Strongest model for hard problems (Claude Opus, ChatGPT Best):</p>
+      <div class="seg" data-setting="strong">
+        <button data-v="on">On</button>
+        <button data-v="off">Off</button>
       </div>
       <div id="firstRow">
         <p class="small">Main AI: checks the others' answers when all AIs work together.</p>

@@ -90,7 +90,14 @@ final class Store {
 
     /** lang = en | bn, level = board | jee, theme = light | dark, size = s | m | l,
      *  ai = claude | gemini | both, first = claude | gemini, cmodel = haiku | sonnet | opus */
+    /** Set while the Expert solver works: "best" makes Claude use Opus and ChatGPT its Best model. */
+    final ThreadLocal<String> tier = new ThreadLocal<>();
+
     String get(String name) {
+        if ("best".equals(tier.get())) {
+            if ("cmodel".equals(name)) return "opus";
+            if ("omodel".equals(name)) return "best";
+        }
         switch (name) {
             case "lang": return p.getString("lang", "en");
             case "level": return p.getString("level", "board");
@@ -105,6 +112,7 @@ final class Store {
             case "medium": return p.getString("medium", "openai");
             case "hard": return p.getString("hard", "claude");
             case "teamhard": return p.getString("teamhard", "off");
+            case "strong": return p.getString("strong", "on");
             case "cmodel": return p.getString("cmodel", "sonnet");
             case "first": {
                 String v = p.getString("first", "claude");
@@ -115,7 +123,7 @@ final class Store {
     }
 
     void set(String name, String value) {
-        if (!name.matches("lang|level|theme|size|ai|cmodel|first|omodel|easy|medium|hard|teamhard") || value == null || !value.matches("[a-z]{1,8}")) return;
+        if (!name.matches("lang|level|theme|size|ai|cmodel|first|omodel|easy|medium|hard|teamhard|strong") || value == null || !value.matches("[a-z]{1,8}")) return;
         p.edit().putString(name, value).apply();
     }
 
