@@ -217,21 +217,7 @@ final class Tutor {
          .append("### Mistakes in physics (question-wise, with the correct version), ### Spelling mistakes (wrong → right, ")
          .append("−½ each), ### Grammar corrections (my sentence → corrected sentence), ### Correct solutions (short, for ")
          .append("every answer that lost marks), ### How to get full marks next time (2 to 4 points).");
-        if (photos > 0) {
-            s.append("\n\nFINALLY, so the app can mark my script in red ink, end your reply with one code block that starts ")
-             .append("with ```marks and contains only JSON in this exact shape:\n")
-             .append("{\"questions\":[{\"q\":\"1(a)\",\"got\":1.5,\"max\":2}],\"total\":{\"got\":12.5,\"max\":20},")
-             .append("\"pages\":[{\"page\":1,\"marks\":[{\"q\":\"1(a)\",\"text\":\"1½/2\",\"y\":120}],")
-             .append("\"items\":[{\"box\":[ymin,xmin,ymax,xmax],\"kind\":\"wrong\",\"fix\":\"correct version\"}]}]}\n")
-             .append("Rules for the JSON: coordinates are on a 0-1000 scale of THAT page photo (0,0 = top-left; y down). ")
-             .append("\"box\" tightly surrounds the exact mistake (a word, formula or line). \"kind\" is one of wrong, ")
-             .append("spelling, grammar, missing, extra, blank, ok (ok = a correct final answer that deserves a tick). ")
-             .append("\"fix\" is the short correction to write beside it (at most 8 words or a short formula in plain ")
-             .append("text, no LaTeX; e.g. \"refraction\", \"v = +60 cm\", \"unit: N/C\", \"-½ spelling\"). For \"missing\", ")
-             .append("box the place where the missing step/unit/label should be. \"marks\" gives each question's mark ")
-             .append("to write in the left margin at height y, near where that answer starts. Include every page, even ")
-             .append("with empty items. Output valid JSON only inside the block.");
-        }
+        if (photos > 0) s.append(Markup.jsonSpec());
         s.append("]");
         return s.toString();
     }

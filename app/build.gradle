@@ -55,4 +55,6 @@ android {
 // No libraries: plain Android only. The only network call is to Google's Gemini API.
 // The formula (KaTeX), Markdown (marked) and safety (DOMPurify) scripts are bundled in assets/lib, so they work offline.
 dependencies {
+    // on-device text recognition (bundled model, works offline): puts the red circles exactly on the handwritten words
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
 }

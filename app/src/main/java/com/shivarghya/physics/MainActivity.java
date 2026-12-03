@@ -362,6 +362,10 @@ public final class MainActivity extends Activity {
                         // many pages: smaller copies keep the request within Gemini's and Claude's size limits
                         byte[] data = names.size() > FULL_SIZE_PAGES
                                 ? Photos.shrink(f, names.size() > 32 ? 1250 : 1500, 72) : Chats.readAll(f);
+                        if ("check".equals(m.optString("mode"))) {
+                            byte[] g = Markup.gridJpeg(f, names.size() > 32 ? 1250 : names.size() > FULL_SIZE_PAGES ? 1500 : 1800);
+                            if (g != null) data = g;
+                        }
                         parts.put(new JSONObject().put("inlineData", new JSONObject().put("mimeType", "image/jpeg")
                                 .put("data", Base64.encodeToString(data, Base64.NO_WRAP))));
                     } else {
@@ -392,6 +396,32 @@ public final class MainActivity extends Activity {
     }
 
     /** In "Check my work" with photos: draw the red-ink marks on the pages and save the PDF. */
+    /** An AI that can look at one page and point at things on it: Gemini first (best at positions), then Claude, ChatGPT. */
+    private Locate.Vision vision() {
+        final String ai = store.has("gemini") ? "gemini" : store.has("claude") ? "claude" : store.has("openai") ? "openai" : null;
+        if (ai == null) return null;
+        return (jpg, prompt) -> {
+            JSONArray conv = new JSONArray().put(new JSONObject().put("role", "user").put("parts", new JSONArray()
+                    .put(new JSONObject().put("inlineData", new JSONObject().put("mimeType", "image/jpeg").put("data", Locate.b64(jpg))))
+                    .put(new JSONObject().put("text", prompt))));
+            String sys = "You find handwriting on scanned answer-script pages with exact coordinates. Reply with JSON only.";
+            Gemini.Listener none = s -> { };
+            String[] r = "claude".equals(ai) ? Claude.answer(store, sys, conv, new Gemini.Call(), none)
+                    : "openai".equals(ai) ? OpenAI.answer(store, sys, conv, new Gemini.Call(), none)
+                    : Gemini.answer(store, sys, conv, new Gemini.Call(), none);
+            return r[0];
+        };
+    }
+
+    /** In "Check my work" the pages go with a faint coordinate grid, so the AI can say where each mistake is. */
+    private static byte[] pageBytes(File f, JSONObject m, int side) throws java.io.IOException {
+        if ("check".equals(m.optString("mode"))) {
+            byte[] g = Markup.gridJpeg(f, side);
+            if (g != null) return g;
+        }
+        return Chats.readAll(f);
+    }
+
     private void markScript(JSONObject chat, JSONObject reply, StringBuilder notes) {
         try {
             JSONArray ms = chat.getJSONArray("messages");
@@ -415,6 +445,8 @@ public final class MainActivity extends Activity {
                 notes.append("(The red-ink marked script could not be drawn this time. Tap Try again for it.)");
                 return;
             }
+            js("App.toast(" + q("Finding the exact spots on each page…") + ")");
+            Locate.refine(marks, pages, vision());
             String pdf = "m" + System.currentTimeMillis() + ".pdf";
             File out = new File(chats.imageDir(id), pdf);
             if (Markup.makePdf(marks, pages, out, Chats.title(q.optString("text")))) {
