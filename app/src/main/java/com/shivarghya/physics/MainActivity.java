@@ -423,18 +423,183 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private static String aiName(String ai) { return "claude".equals(ai) ? "Claude" : "Gemini"; }
+    private static String aiName(String ai) {
+        switch (ai == null ? "" : ai) {
+            case "claude": return "Claude";
+            case "openai": return "ChatGPT";
+            case "team": return "The AIs together";
+            default: return "Gemini";
+        }
+    }
+
+    private static String friendly(String ai, Throwable e) {
+        if ("claude".equals(ai)) return Claude.friendly(e);
+        if ("openai".equals(ai)) return OpenAI.friendly(e);
+        return Gemini.friendly(e);
+    }
+
+    /** One AI answers. Returns {text, model, ai, teamJson or null}. "team": every AI with a key, then compared. */
+    private String[] ask(String ai, String sys, JSONArray conv, Gemini.Call call, Gemini.Listener l, String chatId)
+            throws Exception {
+        if ("team".equals(ai)) return team(sys, conv, call, l, chatId);
+        String[] r = "claude".equals(ai) ? Claude.answer(store, sys, conv, call, l)
+                : "openai".equals(ai) ? OpenAI.answer(store, sys, conv, call, l)
+                : Gemini.answer(store, sys, conv, call, l);
+        return new String[]{r[0], r[1], ai, null};
+    }
+
+    private static JSONObject lastUser(JSONObject chat) {
+        JSONArray ms = chat.optJSONArray("messages");
+        if (ms != null) for (int i = ms.length() - 1; i >= 0; i--) {
+            JSONObject m = ms.optJSONObject(i);
+            if (m != null && "user".equals(m.optString("role"))) return m;
+        }
+        return new JSONObject();
+    }
+
+    private static int countImages(JSONObject m) {
+        JSONArray a = m.optJSONArray("imgs");
+        if (a != null && a.length() > 0) return a.length();
+        return m.optString("img").isEmpty() ? 0 : 1;
+    }
+
+    /**
+     * Which AIs answer this question, in order. With two or more keys in Auto mode, a hard problem goes to "team"
+     * first (all AIs solve it, then one checks their answers against each other); easy questions go to the main AI.
+     * If the team can't answer, the AIs are tried one by one.
+     */
+    private List<String> plan(JSONObject chat) {
+        List<String> order = store.order();
+        String ai = store.get("ai");
+        if (order.size() < 2 || !("auto".equals(ai) || "all".equals(ai))) return order;
+        JSONObject q = lastUser(chat);
+        String mode = q.optString("mode", "ask");
+        boolean together = "all".equals(ai)
+                ? Router.teamable(mode)
+                : Router.hard(mode, q.optString("text"), countImages(q), q.optInt("marks"), store.get("level"));
+        if (!together) return order;
+        List<String> o = new ArrayList<>();
+        o.add("team");
+        o.addAll(order);
+        return o;
+    }
+
+    private void teamStatus(String chatId, List<String> ais, String[] texts, String[] errs, String judge) {
+        try {
+            JSONArray a = new JSONArray();
+            for (int i = 0; i < ais.size(); i++) {
+                a.put(new JSONObject().put("ai", ais.get(i))
+                        .put("state", texts[i] != null ? "ok" : errs[i] != null ? "fail" : "work"));
+            }
+            JSONObject j = new JSONObject().put("ais", a);
+            if (judge != null) j.put("judge", judge);
+            js("App.onTeam(" + q(chatId) + "," + q(j.toString()) + ")");
+        } catch (JSONException ignored) { }
+    }
+
+    private static final String SOLVER_NOTE = "\n\n[TEAM MODE: other AIs are solving the same question, and your "
+            + "solution will be compared with theirs. Work carefully, check your own working, and state the final "
+            + "answer clearly at the end.]";
+
+    /**
+     * Every AI with a key solves the question at the same time; then the main AI (or the next one that answered)
+     * checks all the solutions against each other and writes the one final answer the student sees.
+     */
+    private String[] team(String sys, JSONArray conv, Gemini.Call call, Gemini.Listener l, String chatId)
+            throws Exception {
+        final List<String> ais = store.keyed();
+        final int n = ais.size();
+        if (n < 2) throw new IOException("Only one AI key is saved.");
+        final String[] texts = new String[n], models = new String[n], errs = new String[n];
+        teamStatus(chatId, ais, texts, errs, null);
+        Thread[] ts = new Thread[n];
+        for (int i = 0; i < n; i++) {
+            final int k = i;
+            final Gemini.Call kc = call.kid();
+            ts[i] = new Thread(() -> {
+                try {
+                    String[] r = ask(ais.get(k), sys + SOLVER_NOTE, conv, kc, soFar -> { }, chatId);
+                    models[k] = r[1];
+                    texts[k] = r[0];
+                } catch (Exception e) {
+                    errs[k] = kc.cancelled ? "stopped" : friendly(ais.get(k), e);
+                }
+                teamStatus(chatId, ais, texts, errs, null);
+            }, "team-" + ais.get(k));
+            ts[i].start();
+        }
+        for (Thread t : ts) t.join();
+        if (call.cancelled) throw new Gemini.Cancelled();
+
+        JSONArray team = new JSONArray();
+        List<Integer> ok = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            JSONObject o = new JSONObject().put("ai", ais.get(i));
+            if (texts[i] != null) { o.put("model", models[i]).put("text", texts[i]); ok.add(i); }
+            else o.put("error", errs[i] == null ? "No answer." : errs[i]);
+            team.put(o);
+        }
+        if (ok.isEmpty()) {
+            StringBuilder why = new StringBuilder("None of the AIs could answer.");
+            for (int i = 0; i < n; i++) why.append("\n").append(aiName(ais.get(i))).append(": ").append(errs[i]);
+            throw new IOException(why.toString());
+        }
+        if (ok.size() == 1) {
+            int i = ok.get(0);
+            l.onText(texts[i]);
+            return new String[]{texts[i], models[i], ais.get(i), team.toString()};
+        }
+
+        // the check: the solutions go to the main AI (the first in the list that answered)
+        StringBuilder sb = new StringBuilder();
+        sb.append("[TEAM CHECK: ").append(ok.size()).append(" different AIs solved my last message independently. ")
+          .append("Their solutions are below. You are the final examiner. Re-solve the question yourself and check every ")
+          .append("solution step by step. Where they differ, find the mistake and decide what is correct. Then write ONE ")
+          .append("complete, correct answer for me, in exactly the format your instructions ask for (all the usual steps, ")
+          .append("graphs, figures and any required blocks), as if you were answering me directly. Begin with ONE short line: ")
+          .append("\"✅ All ").append(ok.size()).append(" AIs agree: <final answer>\" if their final answers agree, or ")
+          .append("\"⚠️ The AIs disagreed: <who got what>. Correct: <answer>, because <one short reason>\". ")
+          .append("Do not mention this note otherwise.]\n");
+        for (int i : ok) {
+            sb.append("\n=== Solution by ").append(aiName(ais.get(i))).append(" ===\n").append(texts[i]).append("\n");
+        }
+        JSONArray judgeConv = new JSONArray(conv.toString());
+        JSONObject last = judgeConv.getJSONObject(judgeConv.length() - 1);
+        last.getJSONArray("parts").put(new JSONObject().put("text", sb.toString()));
+
+        Exception lastErr = null;
+        for (int i : ok) {
+            String judge = ais.get(i);
+            teamStatus(chatId, ais, texts, errs, judge);
+            try {
+                String[] r = ask(judge, sys, judgeConv, call, l, chatId);
+                return new String[]{r[0], r[1], judge, team.toString()};
+            } catch (Gemini.Cancelled e) {
+                throw e;
+            } catch (Exception e) {
+                lastErr = e;
+                if (call.cancelled) throw new Gemini.Cancelled();
+            }
+        }
+        // nobody could do the check: show the main AI's own solution
+        int i = ok.get(0);
+        l.onText(texts[i]);
+        return new String[]{texts[i] + "\n\n*(The answers could not be compared this time: "
+                + friendly(ais.get(i), lastErr) + ")*", models[i], ais.get(i), team.toString()};
+    }
+
 
     /**
      * Gets an answer for the last question in the chat.
      * @param only "claude" / "gemini" to ask just that AI (second opinion), or null to follow the settings:
-     *             in "both" mode the first AI answers and the other takes over if the first one fails.
+     *             with several keys the main AI answers (or, for a hard problem in Auto mode, all of them
+     *             together) and the next one takes over if it fails.
      */
     private void answer(JSONObject chat, String only) {
         final String id = chat.optString("id");
         final Gemini.Call call = new Gemini.Call();
         current = call;
-        final List<String> order = only != null ? java.util.Collections.singletonList(only) : store.order();
+        final List<String> order = only != null ? java.util.Collections.singletonList(only) : plan(chat);
         final boolean second = only != null;
         js("App.onStart(" + q(id) + ")");
         work.execute(() -> {
@@ -464,10 +629,10 @@ public final class MainActivity extends Activity {
                 };
                 for (int i = 0; i < order.size(); i++) {
                     String ai = order.get(i);
-                    boolean claude = "claude".equals(ai);
                     try {
-                        String[] r = claude ? Claude.answer(store, sys, conv, call, l) : Gemini.answer(store, sys, conv, call, l);
-                        reply.put("role", "model").put("text", r[0]).put("model", r[1]).put("ai", ai);
+                        String[] r = ask(ai, sys, conv, call, l, id);
+                        reply.put("role", "model").put("text", r[0]).put("model", r[1]).put("ai", r[2]);
+                        if (r[3] != null) reply.put("team", new JSONArray(r[3]));
                         if (second) reply.put("second", true);
                         markScript(forAi, reply, notes);
                         if (notes.length() > 0) reply.put("note", notes.toString());
@@ -475,7 +640,7 @@ public final class MainActivity extends Activity {
                     } catch (Gemini.Cancelled e) {
                         throw e;
                     } catch (Exception e) {
-                        String why = claude ? Claude.friendly(e) : Gemini.friendly(e);
+                        String why = friendly(ai, e);
                         boolean more = i < order.size() - 1;
                         if (!more || !partial[0].isEmpty() || call.cancelled) {
                             reply = new JSONObject().put("role", "model").put("error", true).put("ai", ai).put("text",
@@ -519,9 +684,10 @@ public final class MainActivity extends Activity {
         public String init() {
             try {
                 JSONObject st = new JSONObject();
-                for (String n : new String[]{"lang", "level", "theme", "size", "ai", "cmodel", "first"}) st.put(n, store.get(n));
+                for (String n : new String[]{"lang", "level", "theme", "size", "ai", "cmodel", "first", "omodel"}) st.put(n, store.get(n));
                 return new JSONObject().put("hasKey", store.ready()).put("hasGemini", store.hasKey())
-                        .put("hasClaude", !store.claudeKey().isEmpty()).put("settings", st).toString();
+                        .put("hasClaude", !store.claudeKey().isEmpty()).put("hasOpenai", store.has("openai"))
+                        .put("settings", st).toString();
             } catch (JSONException e) {
                 return "{}";
             }
@@ -544,24 +710,28 @@ public final class MainActivity extends Activity {
             try {
                 return new JSONObject().put("hasKey", store.hasKey()).put("masked", store.masked())
                         .put("hasClaude", !store.claudeKey().isEmpty()).put("maskedClaude", store.maskedClaude())
+                        .put("hasOpenai", store.has("openai")).put("maskedOpenai", store.maskedOpenai())
                         .put("ready", store.ready()).put("version", version()).toString();
             } catch (JSONException e) {
                 return "{}";
             }
         }
 
-        /** which = "claude" or "gemini" */
+        /** which = "claude", "openai" or "gemini" */
         @JavascriptInterface
         public void saveKey(String which, String k) {
-            if ("claude".equals(which)) store.setClaudeKey(k); else store.setKey(k);
-            // With both keys saved, use both; with one, use that one.
-            boolean c = !store.claudeKey().isEmpty(), g = store.hasKey();
-            if (c && g) {
-                store.set("ai", "both");
-                store.set("first", "claude".equals(which) ? "claude" : store.get("first"));
-            } else if (c || g) {
-                store.set("ai", c ? "claude" : "gemini");
+            if ("claude".equals(which)) store.setClaudeKey(k);
+            else if ("openai".equals(which)) store.setOpenaiKey(k);
+            else store.setKey(k);
+            // Two or more keys: Auto (the AIs work together when a problem needs it). One key: that AI.
+            List<String> have = store.keyed();
+            String ai = store.get("ai");
+            if (have.size() >= 2) {
+                if (!"all".equals(ai)) store.set("ai", "auto");
+            } else if (have.size() == 1) {
+                store.set("ai", have.get(0));
             }
+            if (!store.has(store.get("first")) && !have.isEmpty()) store.set("first", have.get(0));
         }
 
         @JavascriptInterface
@@ -574,20 +744,20 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface
         public void testKey(String which, String k) {
-            final boolean claude = "claude".equals(which);
-            final String saved = claude ? store.claudeKey() : store.key();
+            final boolean claude = "claude".equals(which), openai = "openai".equals(which);
+            final String saved = claude ? store.claudeKey() : openai ? store.openaiKey() : store.key();
             final String key = Store.clean(k).isEmpty() ? saved : Store.clean(k);
-            final String cb = "App.onKeyTest(" + q(claude ? "claude" : "gemini") + ",";
+            final String cb = "App.onKeyTest(" + q(claude ? "claude" : openai ? "openai" : "gemini") + ",";
             if (key.isEmpty()) {
                 js(cb + "false," + q("Paste a key first.") + ")");
                 return;
             }
             work.execute(() -> {
                 try {
-                    String m = claude ? Claude.test(store, key) : Gemini.test(store, key);
+                    String m = claude ? Claude.test(store, key) : openai ? OpenAI.test(store, key) : Gemini.test(store, key);
                     js(cb + "true," + q("The key works ✓ (AI model: " + m + "). Now tap Save.") + ")");
                 } catch (Exception e) {
-                    js(cb + "false," + q(claude ? Claude.friendly(e) : Gemini.friendly(e)) + ")");
+                    js(cb + "false," + q(friendly(which, e)) + ")");
                 }
             });
         }
@@ -597,8 +767,8 @@ public final class MainActivity extends Activity {
         public boolean send(String chatId, String text, String mode, int marks) {
             if (current != null) return false;
             if (!store.ready()) {
-                toast("Add your " + ("both".equals(store.get("ai")) ? "Claude or Gemini" : aiName(store.get("ai")))
-                        + " key in Settings first.");
+                toast(store.keyCount() == 0 ? "Add a Claude, ChatGPT or Gemini key in Settings first."
+                        : "Add your " + aiName(store.get("ai")) + " key in Settings, or pick another AI there.");
                 return false;
             }
             JSONObject chat = Chats.validId(chatId) ? chats.load(chatId) : null;
@@ -662,14 +832,14 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public void secondOpinion(String chatId, String ai) {
             if (current != null) return;
-            boolean claude = "claude".equals(ai);
-            if (claude ? store.claudeKey().isEmpty() : !store.hasKey()) {
+            if (!ai.matches("claude|openai|gemini")) return;
+            if (!store.has(ai)) {
                 toast("Add your " + aiName(ai) + " key in Settings first.");
                 return;
             }
             JSONObject chat = chats.load(chatId);
             if (chat == null) return;
-            answer(chat, claude ? "claude" : "gemini");
+            answer(chat, ai);
         }
 
         @JavascriptInterface

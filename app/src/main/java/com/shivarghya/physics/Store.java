@@ -19,21 +19,44 @@ final class Store {
     String claudeKey() { return p.getString("ckey", "").trim(); }
     void setClaudeKey(String k) { p.edit().putString("ckey", clean(k)).apply(); }
 
+    String openaiKey() { return p.getString("okey", "").trim(); }
+    void setOpenaiKey(String k) { p.edit().putString("okey", clean(k)).apply(); }
+
+    /** The OpenAI model to use for a choice (fast | smart | best): a newer one found earlier, or the default. */
+    synchronized String openaiModel(String choice) {
+        String m = p.getString("om_" + choice, null);
+        return m != null ? m : OpenAI.modelFor(choice);
+    }
+    synchronized void setOpenaiModel(String choice, String model) {
+        if (choice != null && choice.matches("[a-z]{1,8}")) p.edit().putString("om_" + choice, model).apply();
+    }
+
+    /** ai = claude | openai | gemini */
+    boolean has(String ai) {
+        return "claude".equals(ai) ? !claudeKey().isEmpty() : "openai".equals(ai) ? !openaiKey().isEmpty() : hasKey();
+    }
+
+    /** Every AI with a saved key: the main AI ("first") first, then Claude, ChatGPT, Gemini. */
+    java.util.List<String> keyed() {
+        java.util.List<String> o = new java.util.ArrayList<>();
+        o.add(get("first"));
+        for (String a : new String[]{"claude", "openai", "gemini"}) if (!o.contains(a)) o.add(a);
+        o.removeIf(x -> !has(x));
+        return o;
+    }
+
+    /** Number of AIs with a key. */
+    int keyCount() { return keyed().size(); }
+
     /**
-     * Which AI answers, in order: ai = "claude", "gemini", or "both" (the "first" one answers; if it fails the
-     * other one takes over). Only AIs with a saved key are included.
+     * Which AI answers, in order. ai = auto | all (every AI with a key: the main one answers, the others take over if
+     * it fails; for hard questions they all solve it together) or one AI: claude | openai | gemini.
      */
     java.util.List<String> order() {
-        java.util.List<String> o = new java.util.ArrayList<>();
         String ai = get("ai");
-        if ("both".equals(ai)) {
-            String first = get("first");
-            o.add(first);
-            o.add("claude".equals(first) ? "gemini" : "claude");
-        } else {
-            o.add("claude".equals(ai) ? "claude" : "gemini");
-        }
-        o.removeIf(x -> "claude".equals(x) ? claudeKey().isEmpty() : !hasKey());
+        if ("auto".equals(ai) || "all".equals(ai)) return keyed();
+        java.util.List<String> o = new java.util.ArrayList<>();
+        if (has(ai)) o.add(ai);
         return o;
     }
 
@@ -42,6 +65,7 @@ final class Store {
 
     String masked() { return mask(key()); }
     String maskedClaude() { return mask(claudeKey()); }
+    String maskedOpenai() { return mask(openaiKey()); }
 
     private static String mask(String k) {
         if (k.length() < 10) return k.isEmpty() ? "" : "••••";
@@ -56,15 +80,22 @@ final class Store {
             case "level": return p.getString("level", "board");
             case "theme": return p.getString("theme", "light");
             case "size": return p.getString("size", "m");
-            case "ai": return p.getString("ai", "gemini");
+            case "ai": {
+                String v = p.getString("ai", "auto");
+                return "both".equals(v) ? "auto" : v;   // "both" was the old two-AI setting
+            }
+            case "omodel": return p.getString("omodel", "smart");
             case "cmodel": return p.getString("cmodel", "sonnet");
-            case "first": return p.getString("first", "claude");
+            case "first": {
+                String v = p.getString("first", "claude");
+                return v.matches("claude|openai|gemini") ? v : "claude";
+            }
             default: return "";
         }
     }
 
     void set(String name, String value) {
-        if (!name.matches("lang|level|theme|size|ai|cmodel|first") || value == null || !value.matches("[a-z]{1,8}")) return;
+        if (!name.matches("lang|level|theme|size|ai|cmodel|first|omodel") || value == null || !value.matches("[a-z]{1,8}")) return;
         p.edit().putString(name, value).apply();
     }
 

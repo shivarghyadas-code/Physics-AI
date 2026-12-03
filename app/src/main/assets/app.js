@@ -43,8 +43,8 @@
 
   const S = {
     chatId: '', msgs: [], mode: 'ask', marks: 3, attached: 0, busy: false,
-    settings: { lang: 'en', level: 'board', theme: 'light', size: 'm', ai: 'gemini', cmodel: 'sonnet', first: 'claude' }, hasKey: false,
-    keys: { claude: false, gemini: false },
+    settings: { lang: 'en', level: 'board', theme: 'light', size: 'm', ai: 'auto', cmodel: 'sonnet', first: 'claude', omodel: 'smart' }, hasKey: false,
+    keys: { claude: false, openai: false, gemini: false },
     liveEl: null, liveText: '', raf: 0
   };
 
@@ -68,30 +68,54 @@
   }
 
   // ------------------------------------------------------------------ settings / look
+  const NAMES = { claude: 'Claude', openai: 'ChatGPT', gemini: 'Gemini' };
+  function multi() { return S.settings.ai === 'auto' || S.settings.ai === 'all'; }
+  function keyCount() { return ['claude', 'openai', 'gemini'].filter((k) => S.keys[k]).length; }
+  function aiSummary(cname) {
+    if (multi()) {
+      const have = ['claude', 'openai', 'gemini'].filter((k) => S.keys[k]);
+      if (have.length >= 2) return (S.settings.ai === 'all' ? 'All ' : 'Auto · ') + have.length + ' AIs';
+      if (have.length === 1) return have[0] === 'claude' ? cname : NAMES[have[0]];
+      return 'Auto';
+    }
+    return S.settings.ai === 'claude' ? cname : NAMES[S.settings.ai] || 'Gemini';
+  }
+
   function applyLook() {
     const r = document.documentElement;
     r.classList.toggle('dark', S.settings.theme === 'dark');
     r.classList.remove('fs-s', 'fs-m', 'fs-l'); r.classList.add('fs-' + (S.settings.size || 'm'));
     const cname = 'Claude ' + ({ haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus' }[S.settings.cmodel] || '');
-    const ai = S.settings.ai === 'claude' ? cname : S.settings.ai === 'both'
-      ? (S.settings.first === 'gemini' ? 'Gemini + Claude' : 'Claude + Gemini') : 'Gemini';
+    const ai = aiSummary(cname);
     $('#levelNote').textContent = LEVEL_NOTE[S.settings.level] || '';
     fillTopics();
     $('#levelLabel').textContent = (LEVEL_NAME[S.settings.level] || 'Class 11–12')
       + (S.settings.lang === 'bn' ? ' · বাংলা' : '') + ' · ' + ai;
-    $('#firstRow').hidden = S.settings.ai !== 'both';
-    $('#aiNote').textContent = S.settings.ai === 'claude'
-      ? 'Claude answers your questions. Needs a Claude API key with credit.'
-      : S.settings.ai === 'gemini'
-        ? 'Gemini answers your questions, free, with limits per minute and per day.'
-        : 'Both keys work together. The first AI answers. If it can\'t (no credit, free limit used up, server busy), '
-          + 'the other answers automatically. Every answer also has a button to ask the other AI too.';
+    const n = keyCount();
+    $('#firstRow').hidden = !multi();
+    $('#aiNote').textContent = S.settings.ai === 'auto'
+      ? (n >= 2
+        ? 'Auto: easy questions are answered by your main AI alone (fast and cheap). For a hard problem (a long '
+          + 'calculation, a proof, a photo of a question, checking your answers) all ' + n + ' AIs solve it at the same '
+          + 'time, then the main AI compares their answers and gives you the checked one. If an AI fails, the next one answers.'
+        : 'Auto: add at least two keys below and the AIs work together on hard problems. With one key, that AI answers.')
+      : S.settings.ai === 'all'
+        ? 'All together: every question is solved by all your AIs and checked against each other (lessons and quizzes '
+          + 'by the main AI only). Most accurate, but slower and uses more credit.'
+        : S.settings.ai === 'claude' ? 'Only Claude answers. Needs a Claude API key with credit.'
+          : S.settings.ai === 'openai' ? 'Only ChatGPT answers. Needs an OpenAI API key with credit.'
+            : 'Only Gemini answers, free, with limits per minute and per day.';
+    $('#omodelNote').textContent = {
+      fast: 'Fast (GPT-6.1 Terra): cheapest. Good for quick doubts and quizzes.',
+      smart: 'Smart (GPT-6.2 Sol): fast and strong. Best value.',
+      best: 'Best (GPT-6.2 Astra): OpenAI\'s strongest model. Slower and costs more. For the hardest problems.'
+    }[S.settings.omodel] || '';
     $('#cmodelNote').textContent = {
       haiku: 'Haiku: cheapest and fastest. Good for quick doubts and quizzes.',
       sonnet: 'Sonnet: best value. Strong at physics derivations and numericals.',
       opus: 'Opus: strongest and about twice the price of Sonnet. For the hardest JEE problems.'
     }[S.settings.cmodel] || '';
-    $$('.key-card').forEach((c) => c.classList.toggle('off', S.settings.ai !== 'both' && c.dataset.ai !== S.settings.ai));
+    $$('.key-card').forEach((c) => c.classList.toggle('off', !multi() && c.dataset.ai !== S.settings.ai));
     $$('.seg').forEach((seg) => {
       const v = S.settings[seg.dataset.setting];
       seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
@@ -122,7 +146,7 @@
       const card = wrap.querySelector('.card');
       const who = aiLabel(m);
       const head = who ? '<div class="ai-label ' + (m.ai || '') + '"><i></i>' + esc(who)
-        + (m.second ? ' · second opinion' : '') + '</div>' : '';
+        + (m.second ? ' · second opinion' : '') + (m.team ? teamBadge(m) : '') + '</div>' : '';
       if (m.error) card.innerHTML = head + '<p>⚠️ ' + esc(m.text) + '</p>';
       else card.innerHTML = head + (m.note ? '<p class="ai-note">' + esc(m.note) + '</p>' : '') + pdfCard(m) + PhysicsRender.render(m.text, false);
       const pc = card.querySelector('.pdf-card');
@@ -130,9 +154,31 @@
         pc.querySelector('.open').onclick = () => call('openPdf', S.chatId, index, false);
         pc.querySelector('.share').onclick = () => call('openPdf', S.chatId, index, true);
       }
+      if (m.team && !m.error) appendTeam(card, m);
       addActs(wrap, m, index);
     }
     return wrap;
+  }
+
+  function teamBadge(m) {
+    const ok = m.team.filter((t) => !t.error).length;
+    return ok >= 2 ? ' · checked with ' + ok + ' AIs' : '';
+  }
+  /** "See each AI's own answer": the separate solutions behind a team answer, drawn when opened */
+  function appendTeam(card, m) {
+    const d = document.createElement('details'); d.className = 'team';
+    d.innerHTML = '<summary>See each AI\'s own answer (' + m.team.length + ')</summary>';
+    d.addEventListener('toggle', () => {
+      if (!d.open || d.dataset.done) return;
+      d.dataset.done = '1';
+      m.team.forEach((t) => {
+        const one = document.createElement('div'); one.className = 'team-one';
+        one.innerHTML = '<div class="ai-label ' + esc(t.ai) + '"><i></i>' + esc(NAMES[t.ai] || t.ai) + '</div>'
+          + (t.error ? '<p>⚠️ ' + esc(t.error) + '</p>' : PhysicsRender.render(t.text, false));
+        d.appendChild(one);
+      });
+    });
+    card.appendChild(d);
   }
 
   function addActs(wrap, m, index) {
@@ -144,12 +190,14 @@
       add('Share', () => call('share', m.text));
     }
     if (isLast && !S.busy) {
-      const other = m.ai === 'claude' ? 'gemini' : m.ai === 'gemini' ? 'claude' : '';
-      const asked = S.msgs.slice(lastUserIndex() + 1).some((x) => x.ai === other && !x.error);
-      if (other && S.keys[other] && !asked) {
-        add('Ask ' + (other === 'claude' ? 'Claude' : 'Gemini') + ' too', () => call('secondOpinion', S.chatId, other));
+      const since = S.msgs.slice(lastUserIndex() + 1);
+      const teamDone = since.some((x) => x.team && !x.error);
+      ['claude', 'openai', 'gemini'].forEach((other) => {
+        if (teamDone || !m.ai || other === m.ai || !S.keys[other]) return;
+        if (since.some((x) => x.ai === other && !x.error)) return;
+        add('Ask ' + NAMES[other] + ' too', () => call('secondOpinion', S.chatId, other));
         a.lastChild.className = 'other';
-      }
+      });
       add('↻ Try again', () => retry());
     }
   }
@@ -159,6 +207,10 @@
     if (m.ai === 'claude' || model.startsWith('claude')) {
       const f = (model.match(/claude-([a-z]+)/) || [])[1];
       return 'Claude' + (f ? ' ' + f.charAt(0).toUpperCase() + f.slice(1) : '');
+    }
+    if (m.ai === 'openai' || model.startsWith('gpt')) {
+      const v = (model.match(/^gpt-([0-9.]+)-([a-z]+)/) || []);
+      return 'ChatGPT' + (v[2] ? ' · ' + v[2].charAt(0).toUpperCase() + v[2].slice(1) : '');
     }
     if (m.ai === 'gemini' || model.startsWith('gemini')) return 'Gemini';
     return '';
@@ -186,7 +238,7 @@
     const old = $('.banner'); if (old) old.remove();
     if (S.hasKey) return;
     const b = document.createElement('div'); b.className = 'banner';
-    b.innerHTML = '🔑 First add your ' + ({ claude: 'Claude', gemini: 'free Gemini', both: 'Claude or Gemini' }[S.settings.ai] || 'Gemini') + ' key. <button>Open settings</button>';
+    b.innerHTML = '🔑 First add your ' + ({ claude: 'Claude', openai: 'ChatGPT (OpenAI)', gemini: 'free Gemini' }[S.settings.ai] || 'Claude, ChatGPT or Gemini') + ' key. <button>Open settings</button>';
     b.querySelector('button').onclick = openSettings;
     $('#feed').insertBefore(b, $('#feed').firstChild);
   }
@@ -222,7 +274,7 @@
       toast(S.mode === 'check' ? 'Add a photo of your solution first' : 'Type a question first');
       return;
     }
-    if (!S.hasKey) { openSettings(); toast('Add your Gemini key first'); return; }
+    if (!S.hasKey) { openSettings(); toast('Add an AI key in Settings first'); return; }
     if (S.mode === 'check' && !S.attached && text.length < 40) {
       toast('Add photos or a PDF of your written answers (📷), or type your full answer');
       return;
@@ -249,6 +301,18 @@
     onStart(chatId) {
       if (chatId !== S.chatId) return;
       setBusy(true); startLive();
+    },
+    /** team mode: which AIs are still solving, and who is comparing the answers */
+    onTeam(chatId, json) {
+      if (chatId !== S.chatId || !S.liveEl || S.liveText) return;
+      const j = JSON.parse(json);
+      const chips = j.ais.map((x) => '<span class="tm ' + x.state + ' ' + esc(x.ai) + '">' + esc(NAMES[x.ai] || x.ai)
+        + (x.state === 'ok' ? ' ✓' : x.state === 'fail' ? ' ✗' : ' …') + '</span>').join('');
+      const head = j.judge ? 'Comparing the answers — ' + (NAMES[j.judge] || j.judge) + ' is checking them'
+        : 'Hard problem: ' + j.ais.length + ' AIs are solving it together';
+      S.liveEl.querySelector('.card').innerHTML = '<div class="team-live"><b>' + esc(head) + '</b><div class="tms">' + chips
+        + '</div></div><div class="typing"><i></i><i></i><i></i></div>';
+      scrollDown(false);
     },
     onDelta(chatId, fullText) {
       if (chatId !== S.chatId || !S.liveEl) return;
@@ -408,7 +472,7 @@
   // ------------------------------------------------------------------ settings page
   function keyCard(which) { return document.querySelector('.key-card[data-ai="' + which + '"]'); }
   function showKeyStatus(j) {
-    [['claude', j.hasClaude, j.maskedClaude], ['gemini', j.hasKey, j.masked]].forEach(([w, has, masked]) => {
+    [['claude', j.hasClaude, j.maskedClaude], ['openai', j.hasOpenai, j.maskedOpenai], ['gemini', j.hasKey, j.masked]].forEach(([w, has, masked]) => {
       const st = keyCard(w).querySelector('.status');
       st.className = 'status ' + (has ? 'ok' : 'bad');
       st.textContent = has ? 'Key saved: ' + masked : 'No key yet.';
@@ -424,7 +488,7 @@
   function refreshReady() {
     const st = JSON.parse(call('init') || '{}');
     S.hasKey = !!st.hasKey;
-    S.keys = { claude: !!st.hasClaude, gemini: !!st.hasGemini };
+    S.keys = { claude: !!st.hasClaude, openai: !!st.hasOpenai, gemini: !!st.hasGemini };
     if (st.settings) { S.settings.ai = st.settings.ai; S.settings.first = st.settings.first; }
     applyLook();
     return st;
@@ -444,7 +508,7 @@
     const st = JSON.parse(call('init') || '{}');
     Object.assign(S.settings, st.settings || {});
     S.hasKey = !!st.hasKey;
-    S.keys = { claude: !!st.hasClaude, gemini: !!st.hasGemini };
+    S.keys = { claude: !!st.hasClaude, openai: !!st.hasOpenai, gemini: !!st.hasGemini };
     applyLook();
 
 

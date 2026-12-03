@@ -41,3 +41,16 @@ so every later update installs over the old app.
 
 Plain Android (Java) with no libraries. The screen is a local web page (`app/src/main/assets`) using bundled
 KaTeX, marked and DOMPurify (MIT/Apache licences, see `assets/lib`).
+
+## Three AIs: Claude, ChatGPT and Gemini
+
+Add any of the three keys in ⚙ Settings (Claude from console.anthropic.com, ChatGPT from platform.openai.com,
+Gemini free from aistudio.google.com). With two or more keys the app uses **Auto**:
+
+- Easy questions (definitions, explanations, follow-ups, lessons, quizzes) are answered by your **main AI** alone.
+- Hard problems (long calculations, proofs, a photo of a question, checking your answers) are solved by **all your AIs
+  at the same time**; the main AI then compares their solutions and gives you one checked answer, starting with
+  "✅ All 3 AIs agree" or "⚠️ The AIs disagreed … Correct: …". Tap *See each AI's own answer* to read them all.
+- If an AI fails (no credit, limit reached, busy), the next one answers.
+
+**All together** sends every question to all AIs. You can also pick just one AI.

@@ -151,15 +151,20 @@
     <section class="card">
       <h3>Which AI answers</h3>
       <div class="seg" data-setting="ai">
+        <button data-v="auto">Auto ✨</button>
+        <button data-v="all">All together</button>
+      </div>
+      <div class="seg seg-2nd" data-setting="ai">
         <button data-v="claude">Claude</button>
+        <button data-v="openai">ChatGPT</button>
         <button data-v="gemini">Gemini</button>
-        <button data-v="both">Both</button>
       </div>
       <div id="firstRow">
-        <p class="small">Who answers first?</p>
+        <p class="small">Main AI: answers easy questions, and checks the others' answers on hard ones.</p>
         <div class="seg" data-setting="first">
-          <button data-v="claude">Claude first</button>
-          <button data-v="gemini">Gemini first</button>
+          <button data-v="claude">Claude</button>
+          <button data-v="openai">ChatGPT</button>
+          <button data-v="gemini">Gemini</button>
         </div>
       </div>
       <p class="small" id="aiNote"></p>
@@ -184,6 +189,27 @@
       </div>
       <p class="small" id="cmodelNote"></p>
       <button class="link" data-k="get" data-url="https://console.anthropic.com/settings/keys">Get a key → console.anthropic.com</button>
+    </section>
+
+    <section class="card key-card" data-ai="openai">
+      <h3>ChatGPT (OpenAI) API key</h3>
+      <p class="small">From platform.openai.com. This is separate from a ChatGPT Plus subscription: the API is paid with
+        prepaid credit, charged per question.</p>
+      <div class="status"></div>
+      <input class="key-input" type="password" autocomplete="off" placeholder="Paste your key here (sk-…)">
+      <div class="btns">
+        <button class="pill" data-k="paste">Paste</button>
+        <button class="pill" data-k="test">Test key</button>
+        <button class="pill primary" data-k="save">Save</button>
+      </div>
+      <h3 class="sub-h">ChatGPT model</h3>
+      <div class="seg" data-setting="omodel">
+        <button data-v="fast">Fast</button>
+        <button data-v="smart">Smart</button>
+        <button data-v="best">Best</button>
+      </div>
+      <p class="small" id="omodelNote"></p>
+      <button class="link" data-k="get" data-url="https://platform.openai.com/api-keys">Get a key → platform.openai.com</button>
     </section>
 
     <section class="card key-card" data-ai="gemini">

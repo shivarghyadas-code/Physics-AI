@@ -53,10 +53,19 @@ final class Gemini {
     static final class Call {
         volatile boolean cancelled;
         volatile HttpURLConnection conn;
+        /** In team mode each AI has its own call; stopping this one stops them all. */
+        final java.util.List<Call> kids = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Call kid() {
+            Call k = new Call();
+            kids.add(k);
+            if (cancelled) k.cancel();
+            return k;
+        }
         void cancel() {
             cancelled = true;
             HttpURLConnection c = conn;
             if (c != null) try { c.disconnect(); } catch (Exception ignored) { }
+            for (Call k : kids) k.cancel();
         }
     }
 
