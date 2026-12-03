@@ -130,22 +130,34 @@
   <div class="scrim" data-close></div>
   <div class="sheet paper-sheet">
     <b>📝 Make a question paper</b>
-    <p class="small">Board pattern and style (WBCHSE), new questions every time.</p>
-    <div class="seg grid-p" id="pPreset">
-        <button data-v="sem4">Sem IV · 35 marks</button>
-        <button data-v="sem3">Sem III · 35 MCQ</button>
-        <button data-v="full">Full syllabus · 70</button>
-        <button data-v="custom">Other marks</button>
-    </div>
+    <p class="small">Pick the level and the exam: the paper follows that exam's own pattern. New questions every time.</p>
+    <p class="small">Level</p>
+    <div class="seg grid-3" id="pLevel"></div>
+    <p class="small">Exam / semester</p>
+    <div class="seg grid-p" id="pExam"></div>
+    <div id="pInfo" class="p-info"></div>
     <div id="pCustom" hidden>
-      <div class="range-row"><span>Full marks</span><input id="pMarks" type="number" inputmode="numeric" min="5" max="100" value="50">
+      <div class="range-row"><span>Full marks</span><input id="pMarks" type="number" inputmode="numeric" min="5" max="300" value="50">
         <span>Time</span><input id="pTime" type="text" value="" placeholder="auto" style="width:90px"></div>
     </div>
+    <div id="pCourseRow" hidden>
+      <div class="range-row"><select id="pSem" class="key-input"></select></div>
+      <input id="pCourse" class="key-input" type="text" placeholder="Paper / course">
+    </div>
     <input id="pChapters" class="key-input" type="text" placeholder="Chapters (optional) — empty = full syllabus">
-    <p class="small">Questions:</p>
-    <div class="seg" id="pChoice">
-      <button data-v="all">All compulsory</button>
-      <button data-v="or">With choices (OR)</button>
+    <div id="pChoiceRow">
+      <p class="small">Questions:</p>
+      <div class="seg" id="pChoice">
+        <button data-v="all">All compulsory</button>
+        <button data-v="or">With choices (OR)</button>
+      </div>
+    </div>
+    <div id="pLenRow" hidden>
+      <p class="small">Length:</p>
+      <div class="seg" id="pLen">
+        <button data-v="full">Full length</button>
+        <button data-v="half">Half (practice)</button>
+      </div>
     </div>
     <p class="small">Answers:</p>
     <div class="seg" id="pAns">
@@ -351,6 +363,7 @@
 <script src="lib/purify.min.js"></script>
 <script src="render.js"></script>
 <script src="booklet.js"></script>
+<script src="papers.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

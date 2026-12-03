@@ -741,7 +741,10 @@ public final class MainActivity extends Activity {
                         if ("paper".equals(qmode)) {
                             reply.put("paper", true);
                             String qt = lastUser(chat).optString("text");
-                            String sem = qt.contains("Semester III") ? "SEM-III" : qt.contains("Semester IV") ? "SEM-IV"
+                            java.util.regex.Matcher pc = java.util.regex.Pattern
+                                    .compile("Paper code:\\s*([A-Z0-9-]{2,12})").matcher(qt);
+                            String sem = pc.find() ? pc.group(1)
+                                    : qt.contains("Semester III") ? "SEM-III" : qt.contains("Semester IV") ? "SEM-IV"
                                     : qt.toLowerCase(java.util.Locale.ROOT).contains("full syllabus") ? "FULL" : "PRAC";
                             JSONObject bk = store.newBooklet(sem);
                             reply.put("booklet", bk);

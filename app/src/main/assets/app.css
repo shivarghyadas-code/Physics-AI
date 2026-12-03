@@ -346,3 +346,16 @@ html.dark .bk-card { background: #171a33; color: #9fa8ff; border-color: #7c86ff;
 .bk-body svg, .bk-body canvas, .bk-body img { max-width: 62%; height: auto; }
 .bk-body h1, .bk-body h2, .bk-body h3, .bk-body h4 { font-size: 16px; color: #000; }
 .bk-body ul, .bk-body ol { margin: 4px 0 6px 22px; padding: 0; }
+
+/* question-paper builder */
+.seg.grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; }
+.seg.grid-3 button { font-size: .8em; padding-left: 2px; padding-right: 2px; }
+.p-info { border: 1px solid var(--line, #8884); border-radius: 12px; padding: 8px 10px; margin: 8px 0; font-size: .82em; }
+.p-info .pi-t { font-weight: 700; }
+.p-info .pi-fm { margin: 2px 0 6px; }
+.p-info .pi-tab { width: 100%; border-collapse: collapse; }
+.p-info .pi-tab th, .p-info .pi-tab td { text-align: left; padding: 2px 4px; border-bottom: 1px solid var(--line, #8883); }
+.p-info .pi-tab td + td, .p-info .pi-tab th + th { text-align: right; white-space: nowrap; }
+.p-info .pi-u { margin-top: 6px; opacity: .8; }
+.p-info .pi-n { margin-top: 6px; opacity: .8; }
+#pSem { width: 100%; }
