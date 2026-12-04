@@ -401,6 +401,74 @@ public final class MainActivity extends Activity {
     }
 
     /** In "Check my work" with photos: draw the red-ink marks on the pages and save the PDF. */
+    // ------------------------------------------------------------------ the app's own microphone
+
+    private static final int REQ_MIC = 11;
+    private final Voice voice = new Voice();
+    private volatile boolean voiceBusy;
+
+    /** Starts listening; asks for the microphone permission the first time. */
+    private void voiceBegin() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            return;
+        }
+        boolean ok = voice.start(new Voice.Events() {
+            long last;
+            @Override public void level(float l) {
+                long now = System.currentTimeMillis();
+                if (now - last < 60) return;
+                last = now;
+                js("App.onVoiceLevel(" + String.format(java.util.Locale.US, "%.3f", l) + ")");
+            }
+            @Override public void pause(boolean heard) { main.post(() -> voiceFinish()); }
+            @Override public void failed(String why) {
+                main.post(() -> { voice.cancel(); js("App.onVoiceErr(" + q(why) + ")"); });
+            }
+        });
+        if (ok) js("App.onVoiceReady()");
+        else js("App.onVoiceErr(" + q("The microphone could not start. Close other apps that use it and try again.") + ")");
+    }
+
+    /** Stops listening and writes down what was said. */
+    private void voiceFinish() {
+        if (voiceBusy) return;
+        byte[] wav = voice.stop();
+        if (wav == null) {
+            js("App.onVoiceErr(" + q("I didn't hear anything. Tap the mic and speak.") + ")");
+            return;
+        }
+        voiceBusy = true;
+        js("App.onVoiceBusy()");
+        final boolean english = "en".equals(store.get("vlang"));
+        final String subject = getApplicationInfo().loadLabel(getPackageManager()).toString().replace(" AI", "");
+        new Thread(() -> {
+            try {
+                String text = Listen.transcribe(store, wav, english, subject);
+                js("App.onVoice(" + q(text) + ")");
+                if (text.isEmpty()) toast("I couldn't make out any words. Try again a little closer to the phone.");
+            } catch (Exception e) {
+                js("App.onVoiceErr(" + q("Voice typing failed: " + Gemini.friendly(e)) + ")");
+            } finally {
+                voiceBusy = false;
+            }
+        }, "listen").start();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        if (req != REQ_MIC) return;
+        if (res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) voiceBegin();
+        else js("App.onVoiceErr(" + q("The app needs the microphone permission for voice typing.") + ")");
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (voice.running()) { voice.cancel(); js("App.onVoiceEnd()"); }
+    }
+
     // ------------------------------------------------------------------ any answer as a PDF
 
     private static final java.util.regex.Pattern PDF_STRONG = java.util.regex.Pattern.compile(
@@ -1004,7 +1072,7 @@ public final class MainActivity extends Activity {
         public String init() {
             try {
                 JSONObject st = new JSONObject();
-                for (String n : new String[]{"lang", "level", "theme", "size", "ai", "cmodel", "first", "omodel", "easy", "medium", "hard", "teamhard", "strong", "saver", "verify"}) st.put(n, store.get(n));
+                for (String n : new String[]{"lang", "level", "theme", "size", "ai", "cmodel", "first", "omodel", "easy", "medium", "hard", "teamhard", "strong", "saver", "verify", "vlang"}) st.put(n, store.get(n));
                 return new JSONObject().put("hasKey", store.ready()).put("hasGemini", store.hasKey())
                         .put("hasClaude", !store.claudeKey().isEmpty()).put("hasOpenai", store.has("openai"))
                         .put("settings", st).toString();
@@ -1453,6 +1521,21 @@ public final class MainActivity extends Activity {
                 }
             });
         }
+
+        /** The app's own voice typing. Returns "on", or "google" when no Gemini or ChatGPT key can write it down. */
+        @JavascriptInterface
+        public String voiceStart() {
+            if (!store.has("gemini") && !store.has("openai")) return "google";
+            if (voiceBusy || voice.running()) return "on";
+            main.post(() -> voiceBegin());
+            return "on";
+        }
+
+        @JavascriptInterface
+        public void voiceStop() { main.post(() -> voiceFinish()); }
+
+        @JavascriptInterface
+        public void voiceCancel() { main.post(() -> voice.cancel()); }
 
         @JavascriptInterface
         public void voice(String lang) {

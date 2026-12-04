@@ -151,6 +151,7 @@ final class Store {
             case "strong": return p.getString("strong", "on");
             case "saver": return p.getString("saver", "on");
             case "verify": return p.getString("verify", "on");
+            case "vlang": return p.getString("vlang", "auto");
             case "cmodel": return p.getString("cmodel", "sonnet");
             case "first": {
                 String v = p.getString("first", "claude");
@@ -161,7 +162,7 @@ final class Store {
     }
 
     void set(String name, String value) {
-        if (!name.matches("lang|level|theme|size|ai|cmodel|first|omodel|easy|medium|hard|teamhard|strong|saver|verify") || value == null || !value.matches("[a-z]{1,8}")) return;
+        if (!name.matches("lang|level|theme|size|ai|cmodel|first|omodel|easy|medium|hard|teamhard|strong|saver|verify|vlang") || value == null || !value.matches("[a-z]{1,8}")) return;
         p.edit().putString(name, value).apply();
     }
 

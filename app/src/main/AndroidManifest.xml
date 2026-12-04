@@ -4,6 +4,7 @@
     <!-- Only the internet, to reach Google's Gemini AI. No camera, mic or storage permission is needed:
          the phone's own camera, gallery and voice-typing apps hand the result back to us. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- Android 11+ only lets us see these apps if we declare them here. -->
     <queries>

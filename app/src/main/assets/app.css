@@ -392,3 +392,20 @@ html.dark .bk-card { background: #171a33; color: #9fa8ff; border-color: #7c86ff;
 .dp-body > :first-child { margin-top: 0; }
 .dp-title { font-size: 22px; margin: 0 0 12px; color: #0f766e; }
 .dp-body svg { max-width: 100%; height: auto; }
+
+/* the app's own voice typing */
+.voice-wrap { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; display: flex; justify-content: center;
+  padding: 0 10px 12px; pointer-events: none; }
+.voice-box { pointer-events: auto; width: 100%; max-width: 520px; background: var(--card); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 10px 40px rgba(0,0,0,.25); padding: 16px 16px 10px;
+  text-align: center; }
+.v-bars { height: 64px; display: flex; align-items: center; justify-content: center; gap: 4px; }
+.v-bars i { display: block; width: 6px; height: 6px; border-radius: 3px; background: var(--brand); transition: height .08s linear; }
+.voice-wrap.busy .v-bars i { animation: vpulse 1s ease-in-out infinite; height: 14px !important; opacity: .6; }
+.voice-wrap.busy .v-bars i:nth-child(odd) { animation-delay: .25s; }
+@keyframes vpulse { 50% { transform: scaleY(2.2); opacity: 1; } }
+.v-state { font-weight: 600; margin-top: 6px; }
+.v-time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .9em; margin: 2px 0 8px; }
+.v-btns { display: flex; gap: 10px; justify-content: center; }
+.v-btns .pill { min-width: 120px; }
+.v-hint { margin: 8px 0 0; }

@@ -172,6 +172,20 @@
   </div>
 </div>
 
+<!-- the app's own voice typing -->
+<div id="voiceSheet" class="voice-wrap" hidden>
+  <div class="voice-box">
+    <div class="v-bars" id="vBars"></div>
+    <div class="v-state" id="vState">Listening… speak your question</div>
+    <div class="v-time" id="vTime">0:00</div>
+    <div class="v-btns">
+      <button class="pill" id="vCancel">✕ Cancel</button>
+      <button class="pill primary" id="vDone">✓ Done</button>
+    </div>
+    <p class="small v-hint">Stops by itself when you pause. English, বাংলা or हिंदी — formulas are written properly.</p>
+  </div>
+</div>
+
 <!-- what "Save as PDF" prints -->
 <div id="printArea"></div>
 
@@ -333,6 +347,18 @@
         <button data-v="msc">MSc</button>
       </div>
       <p class="small" id="levelNote"></p>
+    </section>
+
+    <section class="card" id="voiceCard">
+      <h3>🎤 Voice typing</h3>
+      <div class="seg" data-setting="vlang">
+        <button data-v="auto">As I speak</button>
+        <button data-v="en">Always in English</button>
+      </div>
+      <p class="small">The app's own mic: tap 🎤, speak, and it stops by itself when you pause (or tap Done). The free
+        Gemini key writes down what you said — English, বাংলা or हिंदी, even mixed in one sentence — with formulas written
+        properly (H₂O, x², ΔH, 10⁻³). <b>Always in English</b> turns Bengali or Hindi speech into correct English.
+        Without a Gemini or ChatGPT key, the phone's Google voice typing is used.</p>
     </section>
 
     <section class="card" id="saverCard">

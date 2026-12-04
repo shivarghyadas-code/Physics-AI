@@ -171,6 +171,44 @@
     for (let i = index - 1; i >= 0; i--) if (S.msgs[i] && S.msgs[i].role === 'user') return S.msgs[i].text || '';
     return '';
   }
+  // ---- the app's own voice typing
+  const V = { on: false, t0: 0, timer: 0, levels: [] };
+  function voiceUi(state, text) {
+    const sh = $('#voiceSheet');
+    if (!sh) return;
+    if (state === 'off') {
+      sh.hidden = true; V.on = false; clearInterval(V.timer);
+      $('#micBtn').classList.remove('listening');
+      return;
+    }
+    sh.hidden = false;
+    $('#micBtn').classList.add('listening');
+    $('#vState').textContent = text;
+    $('#vDone').hidden = state !== 'listen';
+    sh.classList.toggle('busy', state === 'busy');
+  }
+  function voiceBars() {
+    const box = $('#vBars');
+    if (!box.children.length) for (let i = 0; i < 28; i++) box.appendChild(document.createElement('i'));
+    const bars = box.children;
+    for (let i = 0; i < bars.length; i++) {
+      const l = V.levels[V.levels.length - bars.length + i] || 0;
+      bars[i].style.height = Math.round(6 + l * 52) + 'px';
+    }
+  }
+  function micTap() {
+    if (V.on) { call('voiceStop'); return; }
+    const r = call('voiceStart');
+    if (r === 'google') {                          // no Gemini / ChatGPT key: the phone's own voice typing
+      $('#micBtn').classList.add('listening');
+      call('voice', S.settings.lang);
+      return;
+    }
+    V.levels = [];
+    voiceBars();
+    voiceUi('listen', 'Starting the microphone…');
+  }
+
   function makeDoc(m, index) {
     if (S.docBusy || !window.DocPdf) return;
     S.docBusy = true;
@@ -514,13 +552,26 @@
       if (list.length) box.scrollLeft = box.scrollWidth;
     },
     onVoice(text) {
+      voiceUi('off');
       $('#micBtn').classList.remove('listening');
       if (!text) return;
       const i = $('#input');
       i.value = (i.value ? i.value.trim() + ' ' : '') + text;
       autoGrow();
     },
-    onVoiceEnd() { $('#micBtn').classList.remove('listening'); },
+    onVoiceReady() {
+      V.on = true; V.t0 = Date.now(); V.levels = [];
+      voiceUi('listen', 'Listening… speak your question');
+      clearInterval(V.timer);
+      V.timer = setInterval(() => {
+        const s = Math.floor((Date.now() - V.t0) / 1000);
+        $('#vTime').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+      }, 250);
+    },
+    onVoiceLevel(l) { V.levels.push(l); if (V.levels.length > 60) V.levels.shift(); voiceBars(); },
+    onVoiceBusy() { V.on = false; clearInterval(V.timer); voiceUi('busy', '✍️ Writing down what you said…'); },
+    onVoiceErr(msg) { voiceUi('off'); if (msg) toast(msg); },
+    onVoiceEnd() { voiceUi('off'); },
     /** text shared to the app from another app */
     setInput(text) {
       if (S.msgs.length && !S.busy) newChat();
@@ -790,7 +841,9 @@
     $('#pickPdf').onclick = () => { $('#photoSheet').hidden = true; call('attach', 'pdf'); };
     $('#checkStarter').onclick = () => { setMode('check', true); $('#photoSheet').hidden = false; };
     $('#attachX').onclick = () => { call('clearAttach'); clearAttachUi(); };
-    $('#micBtn').onclick = () => { $('#micBtn').classList.add('listening'); call('voice', S.settings.lang); };
+    $('#micBtn').onclick = micTap;
+    $('#vCancel').onclick = () => { call('voiceCancel'); voiceUi('off'); };
+    $('#vDone').onclick = () => call('voiceStop');
     $('#input').addEventListener('input', autoGrow);
     $$('.mode').forEach((b) => { b.onclick = () => { setMode(b.dataset.mode); if (b.dataset.mode === 'paper') openPaper(); }; });
     bindAdapt();
