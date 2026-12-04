@@ -84,7 +84,11 @@ window.Papers = (() => {
         + 'sheet. Unit-wise number of questions (match exactly): ' + u.map((x) => x[0] + ' ' + x[1]).join('; ') + '. Mix direct, '
         + 'numerical, statement-based (Statement I / Statement II), assertion–reason and match-the-column MCQs as the board does. '
         + 'One section: "### Section A — Multiple Choice Questions" with the line "*Choose the correct option. 1 × ' + fm + ' = ' + fm + '*", '
-        + 'questions numbered 1 to ' + fm + ' in the order of the units.'
+        + 'questions numbered 1 to ' + fm + ' in the order of the units.',
+      fmt: fm + ' MCQs of 1 mark each, options (A) (B) (C) (D), exactly one correct, no negative marking (OMR). Mix direct, '
+        + 'numerical, statement-based (Statement I / Statement II), assertion–reason and match-the-column MCQs. One section: '
+        + '"### Section A — Multiple Choice Questions" with the line "*Choose the correct option. 1 × ' + fm + ' = ' + fm + '*", '
+        + 'questions numbered 1 to ' + fm + '.'
     };
   }
   function writtenPattern(key, s, sem, cls) {
@@ -104,7 +108,9 @@ window.Papers = (() => {
         : 'Unit-wise question split as the board gives it.') + ' The board gives internal choice (answer x out of 2x).',
       spec: 'Written paper. Topic-wise pattern (match exactly): ' + topic + '. Sections by marks: '
         + rows.map((r) => '"### ' + r[0] + '" ' + r[1] + ' questions × ' + r[2] + ' = ' + r[3]).join('; ')
-        + '. Within each section keep the unit order above.'
+        + '. Within each section keep the unit order above.',
+      fmt: 'Written paper. Sections by marks: '
+        + rows.map((r) => '"### ' + r[0] + '" ' + r[1] + ' questions × ' + r[2] + ' = ' + r[3]).join('; ') + '.'
     };
   }
   function fullPattern(s, cls, code) {
@@ -118,6 +124,8 @@ window.Papers = (() => {
       rows, note: 'Both semesters\' chapters, marks spread by the board\'s unit weightage. Old annual-exam style — use it for full revision.',
       spec: 'Full-year written paper on the whole ' + cls + ' syllabus (both semesters), marks spread over the units in proportion to '
         + 'the board\'s weightage. Groups: ' + rows.map((r) => '"### ' + r[0] + '" ' + r[1] + ' × ' + r[2] + ' = ' + r[3]).join('; ')
+        + '. Group A MCQs have options (A)–(D).',
+      fmt: 'Written paper. Groups: ' + rows.map((r) => '"### ' + r[0] + '" ' + r[1] + ' × ' + r[2] + ' = ' + r[3]).join('; ')
         + '. Group A MCQs have options (A)–(D).'
     };
   }
@@ -283,7 +291,7 @@ window.Papers = (() => {
 
   // ---- the sheet
   let S = null;
-  const st = { level: 'xii', exam: 'sem4', choice: 'all', ans: 'yes', len: 'full', sem: '1' };
+  const st = { level: 'xii', exam: 'sem4', choice: 'all', ans: 'yes', len: 'full', sem: '1', picked: [] };
   const q = (x) => document.querySelector(x);
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -328,6 +336,22 @@ window.Papers = (() => {
     const written = p ? p.kind === 'written' && p.wb : /xi|xii/.test(st.level);
     q('#pChoiceRow').hidden = !(written && (!p || p.choice));
     q('#pLenRow').hidden = !(p && p.big);
+    // tap the chapters of this paper to make a chapter-wise paper
+    const unitBox = q('#pUnits');
+    if (unitBox) {
+      const names = p && p.units ? p.units.map((u) => u.replace(/\s+\d+$/, '')) : [];
+      st.picked = st.picked.filter((n) => names.indexOf(n) >= 0);
+      unitBox.hidden = !names.length;
+      unitBox.innerHTML = names.length ? '<p class="small">Only some chapters? Tap them (none = the whole paper):</p>'
+        + names.map((n) => '<button class="chap' + (st.picked.indexOf(n) >= 0 ? ' on' : '') + '" data-n="' + esc(n) + '">' + esc(n) + '</button>').join('') : '';
+      unitBox.querySelectorAll('button').forEach((b) => {
+        b.onclick = () => {
+          const n = b.dataset.n, i = st.picked.indexOf(n);
+          if (i >= 0) st.picked.splice(i, 1); else st.picked.push(n);
+          ui();
+        };
+      });
+    }
     q('#pChapters').placeholder = /bsc|btech|msc/.test(st.level) && (!p || p.course)
       ? 'Units / topics (optional) — empty = the whole paper\'s syllabus'
       : 'Chapters (optional) — empty = full syllabus';
@@ -351,7 +375,8 @@ window.Papers = (() => {
   function build() {
     const s = S.subj;
     const { p } = current();
-    const ch = q('#pChapters').value.trim();
+    const typed = q('#pChapters').value.trim();
+    const ch = st.picked.concat(typed ? [typed] : []).join(', ');
     const course = q('#pCourse').value.trim();
     const sem = q('#pSem').value || st.sem;
     let t;
@@ -359,7 +384,11 @@ window.Papers = (() => {
       t = 'Make a full question paper.\nPaper code: ' + p.code + '\nExam: ' + p.title
         + (p.course ? ' · Semester ' + sem + (course ? ' · ' + course : '') + (p.uni ? ' (' + p.uni + ')' : '') : '')
         + '\nFull Marks: ' + p.fm + ' · Time: ' + p.time
-        + '\nPattern (follow exactly): ' + p.spec
+        + (ch ? '\nCHAPTER PAPER — ONLY these chapters / topics: ' + ch + '. EVERY question must come from them; do NOT set a '
+          + 'single question from any other chapter, and IGNORE the board\'s unit-wise split. Spread the questions over the '
+          + 'sub-topics of these chapters.' : '')
+        + '\nPattern (' + (ch ? 'keep this format, number of questions and marks exactly' : 'follow exactly') + '): '
+        + (ch && p.fmt ? p.fmt : p.spec)
         + (p.rules ? '\nMarking scheme (write it under General Instructions): ' + p.rules.join(' ') : '');
       if (p.course && !course) t += '\nNo paper named: set it on the standard semester-' + sem + ' ' + NAME[s] + ' paper of this course.';
     } else {
@@ -371,7 +400,8 @@ window.Papers = (() => {
         + '\nFull Marks: ' + fm + (time ? ' · Time: ' + time : ' · Time: as the exam would give for ' + fm + ' marks')
         + '\nPattern: ' + customStyle(st.level) + '. Marks spread over the chapters by their usual weightage and adding up to exactly ' + fm + '.';
     }
-    if (ch) t += '\nOnly these chapters / topics: ' + ch + ' (same types of questions and the same full marks, spread over these).';
+    if (ch && !p) t += '\nCHAPTER PAPER — ONLY these chapters / topics: ' + ch + '. Every question must come from them; nothing from any other chapter.';
+    if (ch) t += '\nCheck before you finish: every single question is from ' + ch + '.';
     if (p && p.big && st.len === 'half') t += '\nHALF LENGTH practice paper: half the number of questions in every section (round up), same marks per question, same marking scheme; give the new full marks and time in the header.';
     const written = p ? p.kind === 'written' && p.wb && p.choice : /xi|xii/.test(st.level);
     if (written) {
