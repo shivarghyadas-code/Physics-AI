@@ -249,7 +249,7 @@
       const card = wrap.querySelector('.card');
       const who = aiLabel(m);
       const head = who ? '<div class="ai-label ' + (m.ai || '') + '"><i></i>' + esc(who)
-        + costTag(m) + (m.second ? ' · second opinion' : '') + (m.level ? ' · ' + (m.agent || m.level) + ' · ' + m.level + (m.picked ? ' (your pick)' : '') : '') + (m.team ? teamBadge(m) : '') + '</div>' : '';
+        + costTag(m) + checkTag(m) + (m.second ? ' · second opinion' : '') + (m.level ? ' · ' + (m.agent || m.level) + ' · ' + m.level + (m.picked ? ' (your pick)' : '') : '') + (m.team ? teamBadge(m) : '') + '</div>' : '';
       if (m.error) card.innerHTML = head + '<p>⚠️ ' + esc(m.text) + '</p>';
       else card.innerHTML = head + (m.note ? '<p class="ai-note">' + esc(m.note) + '</p>' : '') + pdfCard(m) + PhysicsRender.render(m.text, false);
       const pc = card.querySelector('.pdf-card');
@@ -675,6 +675,14 @@
         + (u.saved > 0.0001 ? '<p class="small">Saved ≈ ' + money(u.saved) + ' compared with sending everything to Claude Sonnet.</p>' : '')
         + '<p class="small">Estimates from the token counts the AIs report and their list prices; your account page shows the exact bill.</p>'
       : '<p class="small">Nothing spent yet this month.</p>';
+  }
+  function checkTag(m) {
+    const c = m.checked || '';
+    const who = NAMES[c.split(':')[1]] || 'another AI';
+    if (c.startsWith('ok:')) return ' · ✔ checked by ' + who;
+    if (c.startsWith('fixed:')) return ' · ✔ corrected after ' + who + "'s check";
+    if (c.startsWith('warn:')) return ' · ⚠️ ' + who + ' found a possible mistake';
+    return '';
   }
   function costTag(m) {
     if (m.error) return '';

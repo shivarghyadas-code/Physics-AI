@@ -400,6 +400,65 @@ public final class MainActivity extends Activity {
     }
 
     /** In "Check my work" with photos: draw the red-ink marks on the pages and save the PDF. */
+    /** The AI that double-checks an answer: a different one, free Gemini first; the same one if it is the only key. */
+    private String checker(String ai) {
+        for (String a : new String[]{"gemini", "claude", "openai"}) if (!a.equals(ai) && store.has(a)) return a;
+        return store.has(ai) ? ai : null;
+    }
+
+    /**
+     * Double-check: a second AI re-solves the question and checks the answer like a strict examiner (a small or free
+     * model). Only if it finds a real mistake does a stronger model write the answer again. Returns
+     * {text, model, ai, null, "ok:checker" | "fixed:checker" | "warn:checker"} or null when no check could be done.
+     */
+    private String[] doubleCheck(String ai, int size, String sys, JSONArray conv, String[] r, Gemini.Call call,
+                                 Gemini.Listener l, String chatId, int level, String qmode, int marks) throws Exception {
+        String who = checker(ai);
+        if (who == null || call.cancelled) return null;
+        String pt = store.tier.get(), pe = store.effort.get();
+        Integer pc = store.cap.get();
+        try {
+            js("App.toast(" + q("🔎 Double-checking the answer…") + ")");
+            JSONObject v;
+            try {
+                store.tier.set("t1");
+                store.cap.set(2500);
+                store.effort.set("medium");
+                String[] vr = ask(who, Verify.SYSTEM, Verify.conversation(conv, r[0]), call, s -> { }, chatId);
+                v = Verify.verdict(vr[0]);
+            } catch (Gemini.Cancelled e) {
+                throw e;
+            } catch (Exception e) {
+                return null;
+            }
+            if (v == null) return null;
+            if (!Verify.major(v)) return new String[]{r[0], r[1], r[2], null, "ok:" + who};
+            // a real mistake: a stronger model writes it again, told what was found
+            String redo = store.has("claude") ? "claude" : store.has("openai") ? "openai" : ai;
+            int big = Math.min(3, Math.max(2, size + 1));
+            store.tier.set("t" + big);
+            store.cap.set(Math.max(6000, Saver.cap(qmode, level, marks)));
+            store.effort.set(Saver.effort(big));
+            js("App.toast(" + q("✏️ A mistake was found — writing the answer again carefully…") + ")");
+            try {
+                String[] r2 = ask(redo, sys + Verify.redoNote(v), conv, call, l, chatId);
+                return new String[]{r2[0], r2[1], r2[2], null, "fixed:" + who};
+            } catch (Gemini.Cancelled e) {
+                throw e;
+            } catch (Exception e) {
+                StringBuilder w = new StringBuilder(r[0]).append("\n\n> ⚠️ **Double-check:** another AI thinks this may contain a mistake:");
+                JSONArray is = v.optJSONArray("issues");
+                for (int i = 0; is != null && i < Math.min(5, is.length()); i++) w.append("\n> - ").append(is.optString(i));
+                l.onText(w.toString());
+                return new String[]{w.toString(), r[1], r[2], null, "warn:" + who};
+            }
+        } finally {
+            if (pt == null) store.tier.remove(); else store.tier.set(pt);
+            if (pc == null) store.cap.remove(); else store.cap.set(pc);
+            if (pe == null) store.effort.remove(); else store.effort.set(pe);
+        }
+    }
+
     /** An AI that can look at one page and point at things on it: Gemini first (best at positions), then Claude, ChatGPT. */
     private Locate.Vision vision() {
         final String ai = store.has("gemini") ? "gemini" : store.has("claude") ? "claude" : store.has("openai") ? "openai" : null;
@@ -740,6 +799,7 @@ public final class MainActivity extends Activity {
         final boolean picked = !lastUser(chat).optString("hard").isEmpty();
         final boolean strong = level == Router.HARD && "on".equals(store.get("strong"));
         final boolean saver = "on".equals(store.get("saver"));
+        final boolean verify = "on".equals(store.get("verify"));
         final int boost = saver ? lastUser(chat).optInt("boost") : 0;   // each Try again: one size stronger
         final List<String> order = only != null ? java.util.Collections.singletonList(only)
                 : saver && auto ? Saver.order(store.keyed(), level, boost, qmode, lessonAi(chat))
@@ -789,12 +849,21 @@ public final class MainActivity extends Activity {
                         store.spent.set(new double[1]);
                         String[] r;
                         double cost;
+                        String checked = "";
                         try {
                             r = ask(ai, sys, conv, call, l, id);
                             Integer capNow = store.cap.get();
                             if (saver && capNow != null && capNow < 16000 && r[0].contains("got cut off")) {
                                 store.cap.set(16000);          // too little room: once more, with full room
                                 r = ask(ai, sys, conv, call, l, id);
+                            }
+                            if (verify && !"team".equals(ai) && !second && Verify.worth(qmode, r[0])) {
+                                String[] dc = doubleCheck(ai, size, sys, conv, r, call, l, id, level, qmode,
+                                        lastUser(chat).optInt("marks"));
+                                if (dc != null) {
+                                    r = new String[]{dc[0], dc[1], dc[2], r[3]};
+                                    checked = dc[4];
+                                }
                             }
                         } finally {
                             double[] sp = store.spent.get();
@@ -808,6 +877,7 @@ public final class MainActivity extends Activity {
                         if (r[3] != null) reply.put("team", new JSONArray(r[3]));
                         reply.put("level", levelName(level)).put("agent", Agents.name(level));
                         if (cost > 0) reply.put("cost", Math.round(cost * 1e5) / 1e5);
+                        if (!checked.isEmpty()) reply.put("checked", checked);
                         if ("paper".equals(qmode)) {
                             reply.put("paper", true);
                             String qt = lastUser(chat).optString("text");
@@ -885,7 +955,7 @@ public final class MainActivity extends Activity {
         public String init() {
             try {
                 JSONObject st = new JSONObject();
-                for (String n : new String[]{"lang", "level", "theme", "size", "ai", "cmodel", "first", "omodel", "easy", "medium", "hard", "teamhard", "strong", "saver"}) st.put(n, store.get(n));
+                for (String n : new String[]{"lang", "level", "theme", "size", "ai", "cmodel", "first", "omodel", "easy", "medium", "hard", "teamhard", "strong", "saver", "verify"}) st.put(n, store.get(n));
                 return new JSONObject().put("hasKey", store.ready()).put("hasGemini", store.hasKey())
                         .put("hasClaude", !store.claudeKey().isEmpty()).put("hasOpenai", store.has("openai"))
                         .put("settings", st).toString();
