@@ -18,8 +18,6 @@ final class Voice {
         void level(float l);
         /** The student spoke and then paused (or said nothing at all): time to stop. */
         void pause(boolean heardSpeech);
-        /** A finished piece of speech (WAV), sent off to be written down while the student goes on talking. */
-        void piece(byte[] wav);
         void failed(String why);
     }
 
@@ -70,8 +68,7 @@ final class Voice {
         short[] buf = new short[1024];                      // 64 ms
         byte[] bytes = new byte[buf.length * 2];
         double floor = -1;                                  // background noise, learnt in the first moments
-        long started = System.currentTimeMillis(), lastLoud = 0, pieceStart = started;
-        boolean pieceSpoke = false;
+        long started = System.currentTimeMillis(), lastLoud = 0;
         int chunks = 0;
         try {
             while (running) {
@@ -95,16 +92,7 @@ final class Voice {
                 long now = System.currentTimeMillis();
                 if (rms > loudAt) { spoke = true; lastLoud = now; }
                 ev.level((float) Math.max(0, Math.min(1, (20 * Math.log10(Math.max(rms, 1)) - 30) / 50)));
-                // a short breath after a few seconds of speech: send that piece off now, so the end comes quickly
-                if (pieceSpoke && now - lastLoud > 600 && now - pieceStart > 3500) {
-                    byte[] piece;
-                    synchronized (pcm) { piece = pcm.toByteArray(); pcm.reset(); }
-                    pieceSpoke = false;
-                    pieceStart = now;
-                    if (piece.length > RATE) ev.piece(wav(piece));
-                }
-                if (rms > loudAt) pieceSpoke = true;
-                if (spoke && now - lastLoud > 1500) { ev.pause(true); break; }       // a pause after speaking
+                if (spoke && now - lastLoud > 2200) { ev.pause(true); break; }       // a pause after speaking
                 if (!spoke && now - started > 9000) { ev.pause(false); break; }       // nothing said
                 if (now - started > MAX_SECONDS * 1000L) { ev.pause(true); break; }
             }
@@ -118,25 +106,9 @@ final class Voice {
         halt();
         byte[] raw;
         synchronized (pcm) { raw = pcm.toByteArray(); pcm.reset(); }
-        if (!spoke || raw.length < RATE * 2 * 4 / 10 || !loud(raw)) return null;     // nothing (more) said
+        if (!spoke || raw.length < RATE * 2 * 4 / 10) return null;     // under 0.4 s
         return wav(raw);
     }
-
-    /** Did this stretch of sound have speech in it? */
-    private static boolean loud(byte[] raw) {
-        int peakChunks = 0;
-        for (int at = 0; at + 2048 <= raw.length; at += 2048) {
-            double sum = 0;
-            for (int i = at; i < at + 2048; i += 2) {
-                short s = (short) ((raw[i] & 0xff) | (raw[i + 1] << 8));
-                sum += (double) s * s;
-            }
-            if (Math.sqrt(sum / 1024) > 600) peakChunks++;
-        }
-        return peakChunks >= 3;
-    }
-
-    boolean heard() { return spoke; }
 
     synchronized void cancel() {
         halt();

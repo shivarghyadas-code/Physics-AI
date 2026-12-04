@@ -561,7 +561,6 @@
     },
     onVoiceReady() {
       V.on = true; V.t0 = Date.now(); V.levels = [];
-      const vt = $('#vText'); if (vt) { vt.textContent = ''; vt.hidden = true; }
       voiceUi('listen', 'Listening… speak your question');
       clearInterval(V.timer);
       V.timer = setInterval(() => {
@@ -570,10 +569,6 @@
       }, 250);
     },
     onVoiceLevel(l) { V.levels.push(l); if (V.levels.length > 60) V.levels.shift(); voiceBars(); },
-    onVoicePartial(text) {
-      const p = $('#vText');
-      if (p && text) { p.textContent = text; p.hidden = false; }
-    },
     onVoiceBusy() { V.on = false; clearInterval(V.timer); voiceUi('busy', '✍️ Writing down what you said…'); },
     onVoiceErr(msg) { voiceUi('off'); if (msg) toast(msg); },
     onVoiceEnd() { voiceUi('off'); },

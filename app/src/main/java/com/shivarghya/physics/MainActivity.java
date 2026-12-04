@@ -406,30 +406,6 @@ public final class MainActivity extends Activity {
     private static final int REQ_MIC = 11;
     private final Voice voice = new Voice();
     private volatile boolean voiceBusy;
-    /** Pieces of the current recording being written down, in order (several at once). */
-    private final List<java.util.concurrent.Future<String>> pieces = new ArrayList<>();
-    private final ExecutorService listenPool = Executors.newFixedThreadPool(3);
-
-    private java.util.concurrent.Future<String> writeDown(byte[] wav) {
-        final boolean english = "en".equals(store.get("vlang"));
-        final String subject = getApplicationInfo().loadLabel(getPackageManager()).toString().replace(" AI", "");
-        return listenPool.submit(() -> Listen.transcribe(store, wav, english, subject));
-    }
-
-    /** The words of the pieces finished so far, in order (stops at the first one still being written). */
-    private String soFar() {
-        StringBuilder sb = new StringBuilder();
-        synchronized (pieces) {
-            for (java.util.concurrent.Future<String> f : pieces) {
-                if (!f.isDone()) break;
-                try {
-                    String t = f.get();
-                    if (t != null && !t.isEmpty()) sb.append(sb.length() > 0 ? " " : "").append(t);
-                } catch (Exception ignored) { }
-            }
-        }
-        return sb.toString();
-    }
 
     /** Starts listening; asks for the microphone permission the first time. */
     private void voiceBegin() {
@@ -437,8 +413,6 @@ public final class MainActivity extends Activity {
             requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC);
             return;
         }
-        synchronized (pieces) { pieces.clear(); }
-        Listen.warm(store);
         boolean ok = voice.start(new Voice.Events() {
             long last;
             @Override public void level(float l) {
@@ -446,14 +420,6 @@ public final class MainActivity extends Activity {
                 if (now - last < 60) return;
                 last = now;
                 js("App.onVoiceLevel(" + String.format(java.util.Locale.US, "%.3f", l) + ")");
-            }
-            @Override public void piece(byte[] wav) {
-                java.util.concurrent.Future<String> f = writeDown(wav);
-                synchronized (pieces) { pieces.add(f); }
-                listenPool.execute(() -> {
-                    try { f.get(); } catch (Exception ignored) { }
-                    js("App.onVoicePartial(" + q(soFar()) + ")");
-                });
             }
             @Override public void pause(boolean heard) { main.post(() -> voiceFinish()); }
             @Override public void failed(String why) {
@@ -464,44 +430,28 @@ public final class MainActivity extends Activity {
         else js("App.onVoiceErr(" + q("The microphone could not start. Close other apps that use it and try again.") + ")");
     }
 
-    /** Stops listening and writes down what was said: only the last piece is left by now. */
+    /** Stops listening and writes down what was said. */
     private void voiceFinish() {
         if (voiceBusy) return;
-        boolean heard = voice.heard();
         byte[] wav = voice.stop();
-        final List<java.util.concurrent.Future<String>> all;
-        synchronized (pieces) {
-            if (wav != null) pieces.add(writeDown(wav));
-            all = new ArrayList<>(pieces);
-            pieces.clear();
-        }
-        if (all.isEmpty()) {
-            js("App.onVoiceErr(" + q(heard ? "I couldn't make out any words. Try again a little closer to the phone."
-                    : "I didn't hear anything. Tap the mic and speak.") + ")");
+        if (wav == null) {
+            js("App.onVoiceErr(" + q("I didn't hear anything. Tap the mic and speak.") + ")");
             return;
         }
         voiceBusy = true;
         js("App.onVoiceBusy()");
+        final boolean english = "en".equals(store.get("vlang"));
+        final String subject = getApplicationInfo().loadLabel(getPackageManager()).toString().replace(" AI", "");
         new Thread(() -> {
-            StringBuilder sb = new StringBuilder();
-            Exception err = null;
-            for (java.util.concurrent.Future<String> f : all) {
-                try {
-                    String t = f.get(90, java.util.concurrent.TimeUnit.SECONDS);
-                    if (t != null && !t.isEmpty()) sb.append(sb.length() > 0 ? " " : "").append(t);
-                } catch (java.util.concurrent.ExecutionException e) {
-                    err = e.getCause() instanceof Exception ? (Exception) e.getCause() : e;
-                } catch (Exception e) {
-                    err = e;
-                }
+            try {
+                String text = Listen.transcribe(store, wav, english, subject);
+                js("App.onVoice(" + q(text) + ")");
+                if (text.isEmpty()) toast("I couldn't make out any words. Try again a little closer to the phone.");
+            } catch (Exception e) {
+                js("App.onVoiceErr(" + q("Voice typing failed: " + Gemini.friendly(e)) + ")");
+            } finally {
+                voiceBusy = false;
             }
-            voiceBusy = false;
-            if (sb.length() == 0 && err != null) {
-                js("App.onVoiceErr(" + q("Voice typing failed: " + Gemini.friendly(err)) + ")");
-                return;
-            }
-            js("App.onVoice(" + q(sb.toString()) + ")");
-            if (sb.length() == 0) toast("I couldn't make out any words. Try again a little closer to the phone.");
         }, "listen").start();
     }
 
