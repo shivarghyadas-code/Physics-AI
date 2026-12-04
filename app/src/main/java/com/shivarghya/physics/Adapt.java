@@ -174,6 +174,26 @@ final class Adapt {
                         String sub = l.optString("sub").trim();
                         if (!sub.isEmpty() && sub.length() < 80) o.put("sub", sub);
                         prof.put("lastTopic", t);
+                        // the student's own attempt, when this answer judged one (a quiz reply, a solution, a script)
+                        String res = l.optString("result").trim().toLowerCase(Locale.ROOT);
+                        if (res.startsWith("wrong")) o.put("wrong", o.optInt("wrong") + 1);
+                        else if (res.startsWith("part")) o.put("wrong", o.optDouble("wrong", 0) + 0.5);
+                        else if (res.startsWith("right") || res.startsWith("correct")) o.put("right", o.optInt("right") + 1);
+                        Object wk = l.opt("weak");
+                        JSONArray parts = o.optJSONArray("parts");
+                        if (parts == null) { parts = new JSONArray(); o.put("parts", parts); }
+                        List<String> add = new ArrayList<>();
+                        if (wk instanceof JSONArray) for (int i = 0; i < ((JSONArray) wk).length(); i++) add.add(((JSONArray) wk).optString(i));
+                        else if (wk instanceof String) add.add((String) wk);
+                        for (String a : add) {
+                            a = a.trim();
+                            if (a.isEmpty() || a.length() > 70) continue;
+                            boolean seen = false;
+                            for (int i = 0; i < parts.length(); i++) if (parts.optString(i).equalsIgnoreCase(a)) seen = true;
+                            if (seen) continue;
+                            parts.put(a);
+                            while (parts.length() > 5) parts.remove(0);
+                        }
                     }
                 } catch (JSONException ignored) { }
             }
@@ -192,6 +212,14 @@ final class Adapt {
                         o.put("got", o.optDouble("got", 0) + q.optDouble("got", 0));
                         o.put("max", o.optDouble("max", 0) + q.optDouble("max", 0));
                         o.put("last", System.currentTimeMillis());
+                        String wk = q.optString("weak").trim();
+                        if (!wk.isEmpty() && wk.length() <= 70 && q.optDouble("got", 0) < q.optDouble("max", 0)) {
+                            JSONArray parts = o.optJSONArray("parts");
+                            if (parts == null) { parts = new JSONArray(); o.put("parts", parts); }
+                            boolean seen = false;
+                            for (int k = 0; k < parts.length(); k++) if (parts.optString(k).equalsIgnoreCase(wk)) seen = true;
+                            if (!seen) { parts.put(wk); while (parts.length() > 5) parts.remove(0); }
+                        }
                     }
                 } catch (JSONException ignored) { }
             }
@@ -214,15 +242,25 @@ final class Adapt {
             if (t == null) continue;
             double max = t.optDouble("max", 0), got = t.optDouble("got", 0);
             double lost = max > 0 ? 1 - got / max : 0;
-            double s = t.optInt("conf") * 1.0 + (max > 0 ? lost * 2.5 : 0);
+            double wrong = t.optDouble("wrong", 0), right = t.optDouble("right", 0);
+            JSONArray parts = t.optJSONArray("parts");
+            double s = t.optInt("conf") * 1.0 + wrong * 0.8 - Math.min(right * 0.3, wrong * 0.8) + (max > 0 ? lost * 2.5 : 0)
+                    + (parts != null ? Math.min(parts.length(), 3) * 0.2 : 0);
             if (s >= 0.9) {
-                String why = (t.optInt("conf") > 0 ? "confused " + t.optInt("conf") + "×" : "")
-                        + (max > 0 ? (t.optInt("conf") > 0 ? ", " : "") + Markup.num(got) + "/" + Markup.num(max) + " marks" : "");
-                sc.add(new Object[]{s, k, why});
+                List<String> why = new ArrayList<>();
+                if (t.optInt("conf") > 0) why.add("confused " + t.optInt("conf") + "×");
+                if (wrong > 0) why.add("wrong " + Markup.num(wrong) + "×");
+                if (max > 0) why.add(Markup.num(got) + "/" + Markup.num(max) + " marks");
+                StringBuilder ps = new StringBuilder();
+                if (parts != null) for (int i = parts.length() - 1; i >= 0; i--) {
+                    if (ps.length() > 0) ps.append(", ");
+                    ps.append(parts.optString(i));
+                }
+                sc.add(new Object[]{s, k, String.join(", ", why), ps.toString()});
             }
         }
         Collections.sort(sc, (a, b) -> Double.compare((double) b[0], (double) a[0]));
-        for (int i = 0; i < Math.min(5, sc.size()); i++) out.add(new String[]{(String) sc.get(i)[1], (String) sc.get(i)[2]});
+        for (int i = 0; i < Math.min(6, sc.size()); i++) out.add(new String[]{(String) sc.get(i)[1], (String) sc.get(i)[2], (String) sc.get(i)[3]});
         return out;
     }
 
@@ -257,8 +295,16 @@ final class Adapt {
          .append("motion, a structure, a graph or a process, SHOW it with a ```svg diagram — people picture a diagram far more ")
          .append("clearly than they remember sentences.\n")
          .append("- When you teach something new, end with one short question to check they got it.\n")
+         .append("- Every formula that looks hard gets explained in simple words: what each symbol is, what the formula says in ")
+         .append("one plain sentence (\"the bigger X, the smaller Y\"), when to use it, and a line \"> ⚡ **Trick:** …\" — a ")
+         .append("short way to remember or apply it (a pattern, a mnemonic, a unit check, a sign rule, a shortcut for exam sums).\n")
          .append("- At the very end of every answer add a hidden tag, exactly in this form on its own lines (the app hides it):\n")
-         .append("```learn\n{\"topic\":\"<chapter name, e.g. Chemical Kinetics>\",\"sub\":\"<sub-topic, e.g. half-life>\"}\n```\n");
+         .append("```learn\n{\"topic\":\"<chapter name, e.g. Chemical Kinetics>\",\"sub\":\"<sub-topic, e.g. half-life>\",")
+         .append("\"result\":\"<right | partly | wrong | none>\",\"weak\":[\"<the exact part they got wrong or did not ")
+         .append("understand, e.g. units of k for nth order>\"]}\n```\n")
+         .append("\"result\" judges the STUDENT'S OWN attempt in their message (a quiz reply, their solution, their answer, their ")
+         .append("script): none if they only asked a question. \"weak\" lists the specific parts they got wrong, mixed up or said ")
+         .append("they did not understand (empty [] if none). Be exact and honest — this is how the app finds their weak parts.\n");
         String st = style();
         if (!on() && "auto".equals(st)) return s.toString();
         List<String> how = new ArrayList<>();
@@ -283,12 +329,16 @@ final class Adapt {
         if (on()) {
             List<String[]> w = weak();
             if (!w.isEmpty()) {
-                StringBuilder ws = new StringBuilder("Finds these topics hard (");
+                StringBuilder ws = new StringBuilder("WEAK PARTS (found from their questions, answers and marks): ");
                 for (int i = 0; i < w.size(); i++) {
                     if (i > 0) ws.append("; ");
-                    ws.append(w.get(i)[0]).append(w.get(i)[1].isEmpty() ? "" : " — " + w.get(i)[1]);
+                    ws.append(w.get(i)[0]);
+                    if (!w.get(i)[2].isEmpty()) ws.append(" — especially ").append(w.get(i)[2]);
+                    if (!w.get(i)[1].isEmpty()) ws.append(" (").append(w.get(i)[1]).append(")");
                 }
-                ws.append("): when they come up, go slower, recall the basics they rest on, draw them, and give an extra example.");
+                ws.append(". Whenever one of these comes up: go slower, recall the basics it rests on, draw it, and add a box "
+                        + "\"⚡ Quick trick\" with ONE short trick or simple formula for exactly that weak part (the formula in "
+                        + "plain words, a memory hook or a shortcut), then one small practice question on it.");
                 how.add(ws.toString());
             }
             List<String> r = recent(4);
@@ -302,6 +352,7 @@ final class Adapt {
 
     /** A note for one question: a picture lesson when asked for, or when the student says they did not understand. */
     String messageNote(String mode, String text) {
+        if ("trick".equals(mode)) return TRICKS;
         boolean visual = "visual".equals(mode);
         boolean conf = on() && confused(text) && !"check".equals(mode) && !"paper".equals(mode);
         if (!visual && !conf) return "";
@@ -309,6 +360,17 @@ final class Adapt {
                 + "different, simpler way, as a picture lesson.]\n" : "")
                 + PICTURE_LESSON;
     }
+
+    static final String TRICKS = "[QUICK TRICKS: the student wants short, easy ways to understand and remember the weak part(s) "
+            + "named (or the topic just discussed). For EACH part, keep it short:\n"
+            + "1. 💡 The idea in one plain line.\n"
+            + "2. 📐 The formula in simple words: write the formula, then each symbol in words, then what it says in one sentence "
+            + "(\"double the … → half the …\"); a small ```svg picture if it has a shape, a graph or a process.\n"
+            + "3. ⚡ The trick: one memory hook, pattern, mnemonic, unit check, sign rule or exam shortcut that really works "
+            + "(say when it does NOT work).\n"
+            + "4. ✍️ A 30-second example using the trick.\n"
+            + "5. ⚠️ The usual trap examiners set.\n"
+            + "End with a table: Part | Formula | In simple words | Trick — the student's one-look revision card.]";
 
     static final String PICTURE_LESSON = "[PICTURE LESSON: the student understands pictures far better than text. Teach this as a "
             + "short illustrated lesson, like a teacher drawing on the board:\n"
@@ -337,8 +399,12 @@ final class Adapt {
             if (prof.optDouble("bn", 0) >= 2) how.put("Often writes in Bengali — short Bengali hints added");
             o.put("how", how);
             JSONArray w = new JSONArray();
-            for (String[] x : weak()) w.put(x[0] + (x[1].isEmpty() ? "" : " (" + x[1] + ")"));
-            o.put("weak", w);
+            JSONArray wl = new JSONArray();
+            for (String[] x : weak()) {
+                w.put(x[0] + (x[2].isEmpty() ? "" : " — " + x[2]) + (x[1].isEmpty() ? "" : " (" + x[1] + ")"));
+                wl.put(new JSONObject().put("t", x[0]).put("parts", x[2]));
+            }
+            o.put("weak", w).put("weakList", wl);
             o.put("recent", new JSONArray(recent(6)));
             JSONObject modes = prof.optJSONObject("modes");
             String fav = "";
