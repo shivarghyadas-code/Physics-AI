@@ -249,7 +249,7 @@
       const card = wrap.querySelector('.card');
       const who = aiLabel(m);
       const head = who ? '<div class="ai-label ' + (m.ai || '') + '"><i></i>' + esc(who)
-        + (m.second ? ' · second opinion' : '') + (m.level ? ' · ' + (m.agent || m.level) + ' · ' + m.level + (m.picked ? ' (your pick)' : '') : '') + (m.team ? teamBadge(m) : '') + '</div>' : '';
+        + costTag(m) + (m.second ? ' · second opinion' : '') + (m.level ? ' · ' + (m.agent || m.level) + ' · ' + m.level + (m.picked ? ' (your pick)' : '') : '') + (m.team ? teamBadge(m) : '') + '</div>' : '';
       if (m.error) card.innerHTML = head + '<p>⚠️ ' + esc(m.text) + '</p>';
       else card.innerHTML = head + (m.note ? '<p class="ai-note">' + esc(m.note) + '</p>' : '') + pdfCard(m) + PhysicsRender.render(m.text, false);
       const pc = card.querySelector('.pdf-card');
@@ -656,6 +656,32 @@
     });
   }
 
+  // ------------------------------------------------------------------ credit saver: what was spent
+  function money(x) {
+    if (!(x > 0)) return '$0';
+    return x < 0.01 ? '$' + x.toFixed(4) : x < 1 ? '$' + x.toFixed(3) : '$' + x.toFixed(2);
+  }
+  function useUi() {
+    const box = $('#useInfo');
+    if (!box) return;
+    let u = {};
+    try { u = JSON.parse(call('usageInfo') || '{}'); } catch (e) { u = {}; }
+    const rows = [['claude', 'Claude'], ['openai', 'ChatGPT'], ['gemini', 'Gemini']].filter(([k]) => u[k] && u[k].n)
+      .map(([k, n]) => '<li>' + n + ': ' + (k === 'gemini' ? 'free plan' : money(u[k].cost)) + ' · ' + u[k].n + ' answers'
+        + (u[k].cached ? ' · ' + Math.round(100 * u[k].cached / Math.max(1, u[k].in)) + '% of input from cache' : '') + '</li>');
+    const total = (u.claude ? u.claude.cost || 0 : 0) + (u.openai ? u.openai.cost || 0 : 0);
+    box.innerHTML = rows.length
+      ? '<p><b>' + esc(u.month || 'This month') + '</b> — spent ' + money(total) + '</p><ul>' + rows.join('') + '</ul>'
+        + (u.saved > 0.0001 ? '<p class="small">Saved ≈ ' + money(u.saved) + ' compared with sending everything to Claude Sonnet.</p>' : '')
+        + '<p class="small">Estimates from the token counts the AIs report and their list prices; your account page shows the exact bill.</p>'
+      : '<p class="small">Nothing spent yet this month.</p>';
+  }
+  function costTag(m) {
+    if (m.error) return '';
+    if (m.ai === 'gemini') return ' · free';
+    return m.cost > 0 ? ' · ' + money(m.cost) : '';
+  }
+
   function pictureAgain() {
     const prev = S.mode;
     setMode('visual', true);
@@ -665,6 +691,7 @@
 
   function openSettings() {
     adaptUi();
+    useUi();
     const j = JSON.parse(call('getKeyInfo') || '{}');
     $$('.key-input').forEach((i) => { i.value = ''; });
     showKeyStatus(j);

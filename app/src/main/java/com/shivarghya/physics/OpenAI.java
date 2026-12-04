@@ -30,6 +30,7 @@ final class OpenAI {
      */
     static String modelFor(String choice) {
         switch (choice == null ? "" : choice) {
+            case "lite": return "gpt-6-luna";
             case "fast": return "gpt-6.1-terra";
             case "best": return "gpt-6.2-astra";
             default: return "gpt-6.2-sol";
@@ -38,6 +39,7 @@ final class OpenAI {
 
     private static String family(String choice) {
         switch (choice == null ? "" : choice) {
+            case "lite": return "luna";
             case "fast": return "terra";
             case "best": return "astra";
             default: return "sol";
@@ -66,13 +68,16 @@ final class OpenAI {
             throws IOException {
         JSONObject body;
         try {
-            JSONArray msgs = new JSONArray().put(new JSONObject().put("role", "system").put("content", system));
+            JSONArray msgs = new JSONArray().put(new JSONObject().put("role", "system").put("content", Saver.join(system)));
             JSONArray conv = convert(contents);
             for (int i = 0; i < conv.length(); i++) msgs.put(conv.get(i));
             body = new JSONObject()
                     .put("messages", msgs)
-                    .put("max_completion_tokens", MAX_TOKENS)
-                    .put("stream", true);
+                    .put("max_completion_tokens", room(store))
+                    .put("stream", true)
+                    .put("stream_options", new JSONObject().put("include_usage", true));
+            String eff = store.effort.get();
+            if (eff != null && store.noEffort == null) body.put("reasoning_effort", eff);
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
@@ -82,7 +87,15 @@ final class OpenAI {
         StringBuilder got = new StringBuilder();
         try {
             body.put("model", model);
-            stream(key, body, call, got, l);
+            try {
+                stream(key, body, call, got, l);
+            } catch (ApiError e) {
+                // a model that does not take a thinking effort: ask again without it, and remember
+                if (got.length() > 0 || e.code != 400 || !String.valueOf(e.getMessage()).contains("reasoning")) throw e;
+                store.noEffort = Boolean.TRUE;
+                body.remove("reasoning_effort");
+                stream(key, body, call, got, l);
+            }
         } catch (ApiError e) {
             if (!e.modelMissing() || got.length() > 0) throw e;
             String newer = newest(key, choice);
@@ -97,7 +110,18 @@ final class OpenAI {
             if (call.cancelled) throw new Gemini.Cancelled();
             throw e;
         }
+        store.addUsage("openai", model, Saver.LAST.get());
+        Saver.LAST.remove();
         return new String[]{got.toString(), model};
+    }
+
+    /** Room for thinking and the answer: the saver's cap plus thinking room for the effort, else the full 16,000. */
+    private static int room(Store store) {
+        Integer cap = store.cap.get();
+        if (cap == null) return MAX_TOKENS;
+        String eff = store.effort.get();
+        int think = "low".equals(eff) ? 3000 : "medium".equals(eff) ? 8000 : 16000;
+        return Math.min(32000, cap + think);
     }
 
     /** Gemini {role:user|model, parts:[{text}|{inlineData}]} -> OpenAI {role:user|assistant, content:[...]} */
@@ -171,6 +195,12 @@ final class OpenAI {
                     if (err != null) {
                         throw new ApiError(500, err.optString("type", err.optString("code")),
                                 err.optString("message", "ChatGPT stopped with an error."));
+                    }
+                    JSONObject u = ev.optJSONObject("usage");
+                    if (u != null) {
+                        JSONObject det = u.optJSONObject("prompt_tokens_details");
+                        long cached = det == null ? 0 : det.optLong("cached_tokens");
+                        Saver.LAST.set(new long[]{Math.max(0, u.optLong("prompt_tokens") - cached), cached, 0, u.optLong("completion_tokens")});
                     }
                     JSONArray choices = ev.optJSONArray("choices");
                     if (choices == null || choices.length() == 0) continue;

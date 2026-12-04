@@ -58,9 +58,9 @@ final class Claude {
         JSONObject body;
         try {
             body = new JSONObject()
-                    .put("max_tokens", MAX_TOKENS)
-                    .put("system", system)
-                    .put("messages", convert(contents))
+                    .put("max_tokens", store.cap.get() != null ? store.cap.get() : MAX_TOKENS)
+                    .put("system", systemBlocks(system))
+                    .put("messages", cacheTail(convert(contents)))
                     .put("stream", true);
         } catch (JSONException e) {
             throw new IllegalStateException(e);
@@ -85,7 +85,35 @@ final class Claude {
             if (call.cancelled) throw new Gemini.Cancelled();
             throw e;
         }
+        store.addUsage("claude", model, Saver.LAST.get());
+        Saver.LAST.remove();
         return new String[]{got.toString(), model};
+    }
+
+    /**
+     * Prompt caching: the long teacher instructions (before Saver.SPLIT) are cached, and so is the conversation up to
+     * the newest question, so the next question re-reads them at 5-10 % of the price.
+     */
+    private static JSONArray systemBlocks(String system) throws JSONException {
+        String[] sp = (system == null ? "" : system).split(java.util.regex.Pattern.quote(Saver.SPLIT), 2);
+        JSONArray a = new JSONArray().put(new JSONObject().put("type", "text").put("text", sp[0])
+                .put("cache_control", new JSONObject().put("type", "ephemeral")));
+        if (sp.length > 1 && !sp[1].trim().isEmpty()) a.put(new JSONObject().put("type", "text").put("text", sp[1]));
+        return a;
+    }
+
+    private static JSONArray cacheTail(JSONArray msgs) throws JSONException {
+        if (msgs.length() == 0) return msgs;
+        JSONObject last = msgs.getJSONObject(msgs.length() - 1);
+        Object content = last.opt("content");
+        if (content instanceof JSONArray && ((JSONArray) content).length() > 0) {
+            JSONArray arr = (JSONArray) content;
+            arr.getJSONObject(arr.length() - 1).put("cache_control", new JSONObject().put("type", "ephemeral"));
+        } else if (content instanceof String) {
+            last.put("content", new JSONArray().put(new JSONObject().put("type", "text").put("text", content)
+                    .put("cache_control", new JSONObject().put("type", "ephemeral"))));
+        }
+        return msgs;
     }
 
     /** Gemini {role:user|model, parts:[{text}|{inlineData}]} -> Claude {role:user|assistant, content:[...]} */
@@ -152,6 +180,17 @@ final class Claude {
                         continue;
                     }
                     String type = ev.optString("type");
+                    if ("message_start".equals(type)) {
+                        JSONObject msg = ev.optJSONObject("message");
+                        JSONObject u = msg == null ? null : msg.optJSONObject("usage");
+                        if (u != null) Saver.LAST.set(new long[]{u.optLong("input_tokens"), u.optLong("cache_read_input_tokens"),
+                                u.optLong("cache_creation_input_tokens"), u.optLong("output_tokens")});
+                    }
+                    if ("message_delta".equals(type)) {
+                        JSONObject u = ev.optJSONObject("usage");
+                        long[] t = Saver.LAST.get();
+                        if (u != null && t != null) t[3] = Math.max(t[3], u.optLong("output_tokens"));
+                    }
                     if ("content_block_delta".equals(type)) {
                         JSONObject d = ev.optJSONObject("delta");
                         if (d != null && "text_delta".equals(d.optString("type"))) {

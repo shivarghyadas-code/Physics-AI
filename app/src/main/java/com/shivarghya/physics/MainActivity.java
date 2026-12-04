@@ -410,10 +410,19 @@ public final class MainActivity extends Activity {
                     .put(new JSONObject().put("text", prompt))));
             String sys = "You find handwriting on scanned answer-script pages with exact coordinates. Reply with JSON only.";
             Gemini.Listener none = s -> { };
-            String[] r = "claude".equals(ai) ? Claude.answer(store, sys, conv, new Gemini.Call(), none)
-                    : "openai".equals(ai) ? OpenAI.answer(store, sys, conv, new Gemini.Call(), none)
-                    : Gemini.answer(store, sys, conv, new Gemini.Call(), none);
-            return r[0];
+            store.tier.set("t1");          // finding words on a page needs no big model
+            store.cap.set(4000);
+            store.effort.set("low");
+            try {
+                String[] r = "claude".equals(ai) ? Claude.answer(store, sys, conv, new Gemini.Call(), none)
+                        : "openai".equals(ai) ? OpenAI.answer(store, sys, conv, new Gemini.Call(), none)
+                        : Gemini.answer(store, sys, conv, new Gemini.Call(), none);
+                return r[0];
+            } finally {
+                store.tier.remove();
+                store.cap.remove();
+                store.effort.remove();
+            }
         };
     }
 
@@ -730,7 +739,10 @@ public final class MainActivity extends Activity {
         final String qmode = lastUser(chat).optString("mode", "ask");
         final boolean picked = !lastUser(chat).optString("hard").isEmpty();
         final boolean strong = level == Router.HARD && "on".equals(store.get("strong"));
+        final boolean saver = "on".equals(store.get("saver"));
+        final int boost = saver ? lastUser(chat).optInt("boost") : 0;   // each Try again: one size stronger
         final List<String> order = only != null ? java.util.Collections.singletonList(only)
+                : saver && auto ? Saver.order(store.keyed(), level, boost, qmode, lessonAi(chat))
                 : auto ? plan(chat, level) : plan(chat, Router.MEDIUM);
         final boolean second = only != null;
         js("App.onStart(" + q(id) + ")");
@@ -753,7 +765,7 @@ public final class MainActivity extends Activity {
                     }
                 }
                 JSONArray conv = contents(forAi);
-                String sys = Tutor.system(store.get("level"), store.get("lang")) + Agents.note(level, qmode)
+                String sys = Tutor.system(store.get("level"), store.get("lang")) + Saver.SPLIT + Agents.note(level, qmode)
                         + adapt.note(store.get("lang"));
                 Gemini.Listener l = soFar -> {
                     partial[0] = soFar;
@@ -766,16 +778,36 @@ public final class MainActivity extends Activity {
                 for (int i = 0; i < order.size(); i++) {
                     String ai = order.get(i);
                     try {
-                        if (strong) store.tier.set("best");
+                        int size = Saver.size(level, boost + (second ? 1 : 0), picked, qmode);
+                        if (saver && !"team".equals(ai)) {
+                            store.tier.set("t" + size);
+                            store.cap.set(Saver.cap(qmode, level, lastUser(chat).optInt("marks")));
+                            store.effort.set(Saver.effort(size));
+                        } else if (strong) {
+                            store.tier.set("best");
+                        }
+                        store.spent.set(new double[1]);
                         String[] r;
+                        double cost;
                         try {
                             r = ask(ai, sys, conv, call, l, id);
+                            Integer capNow = store.cap.get();
+                            if (saver && capNow != null && capNow < 16000 && r[0].contains("got cut off")) {
+                                store.cap.set(16000);          // too little room: once more, with full room
+                                r = ask(ai, sys, conv, call, l, id);
+                            }
                         } finally {
+                            double[] sp = store.spent.get();
+                            cost = sp == null ? 0 : sp[0];
                             store.tier.remove();
+                            store.cap.remove();
+                            store.effort.remove();
+                            store.spent.remove();
                         }
                         reply.put("role", "model").put("text", r[0]).put("model", r[1]).put("ai", r[2]);
                         if (r[3] != null) reply.put("team", new JSONArray(r[3]));
                         reply.put("level", levelName(level)).put("agent", Agents.name(level));
+                        if (cost > 0) reply.put("cost", Math.round(cost * 1e5) / 1e5);
                         if ("paper".equals(qmode)) {
                             reply.put("paper", true);
                             String qt = lastUser(chat).optString("text");
@@ -838,6 +870,9 @@ public final class MainActivity extends Activity {
 
     private final class Bridge {
         @JavascriptInterface
+        public String usageInfo() { return store.usage(); }
+
+        @JavascriptInterface
         public String adaptInfo() { return adapt.info(); }
 
         @JavascriptInterface
@@ -850,7 +885,7 @@ public final class MainActivity extends Activity {
         public String init() {
             try {
                 JSONObject st = new JSONObject();
-                for (String n : new String[]{"lang", "level", "theme", "size", "ai", "cmodel", "first", "omodel", "easy", "medium", "hard", "teamhard", "strong"}) st.put(n, store.get(n));
+                for (String n : new String[]{"lang", "level", "theme", "size", "ai", "cmodel", "first", "omodel", "easy", "medium", "hard", "teamhard", "strong", "saver"}) st.put(n, store.get(n));
                 return new JSONObject().put("hasKey", store.ready()).put("hasGemini", store.hasKey())
                         .put("hasClaude", !store.claudeKey().isEmpty()).put("hasOpenai", store.has("openai"))
                         .put("settings", st).toString();
@@ -997,6 +1032,12 @@ public final class MainActivity extends Activity {
                 ms.remove(ms.length() - 1);
             }
             if (ms.length() == 0) return;
+            if ("on".equals(store.get("saver"))) {
+                try {
+                    JSONObject lu = lastUser(chat);
+                    lu.put("boost", Math.min(3, lu.optInt("boost") + 1));
+                } catch (JSONException ignored) { }
+            }
             chats.save(chat);
             js("App.onChat(" + q(chats.toScreen(chat)) + ")");
             answer(chat, null);

@@ -108,7 +108,7 @@ final class Gemini {
         try {
             body = new JSONObject()
                     .put("systemInstruction", new JSONObject().put("parts",
-                            new JSONArray().put(new JSONObject().put("text", system))))
+                            new JSONArray().put(new JSONObject().put("text", Saver.join(system)))))
                     .put("contents", contents)
                     .put("generationConfig", new JSONObject().put("temperature", 0.4));
         } catch (JSONException e) {
@@ -129,6 +129,8 @@ final class Gemini {
             try {
                 stream(store.key(), m, body, call, got, l);
                 store.setModel(m);
+                store.addUsage("gemini", m, Saver.LAST.get());
+                Saver.LAST.remove();
                 return new String[]{got.toString(), m};
             } catch (ApiError e) {
                 last = e;
@@ -179,6 +181,13 @@ final class Gemini {
                     if (!line.startsWith("data:")) continue;
                     String json = line.substring(5).trim();
                     if (json.isEmpty()) continue;
+                    if (json.contains("usageMetadata")) {
+                        try {
+                            JSONObject um = new JSONObject(json).optJSONObject("usageMetadata");
+                            if (um != null) Saver.LAST.set(new long[]{um.optLong("promptTokenCount"), 0, 0,
+                                    um.optLong("candidatesTokenCount") + um.optLong("thoughtsTokenCount")});
+                        } catch (JSONException ignored) { }
+                    }
                     String[] piece = parseChunk(json);
                     if (!piece[1].isEmpty()) finish = piece[1];
                     if (!piece[0].isEmpty()) {

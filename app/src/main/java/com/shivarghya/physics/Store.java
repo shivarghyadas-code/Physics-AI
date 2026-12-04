@@ -116,11 +116,23 @@ final class Store {
      *  ai = claude | gemini | both, first = claude | gemini, cmodel = haiku | sonnet | opus */
     /** Set while the Expert solver works: "best" makes Claude use Opus and ChatGPT its Best model. */
     final ThreadLocal<String> tier = new ThreadLocal<>();
+    /** Credit saver, per request: room for the answer (tokens), ChatGPT's thinking effort, cost so far ($). */
+    final ThreadLocal<Integer> cap = new ThreadLocal<>();
+    final ThreadLocal<String> effort = new ThreadLocal<>();
+    final ThreadLocal<double[]> spent = new ThreadLocal<>();
+    /** Set when ChatGPT refused the thinking-effort setting: not sent again. */
+    volatile Boolean noEffort;
 
     String get(String name) {
-        if ("best".equals(tier.get())) {
+        String tr = tier.get();
+        if ("best".equals(tr)) {
             if ("cmodel".equals(name)) return "opus";
             if ("omodel".equals(name)) return "best";
+        }
+        if (tr != null && tr.matches("t[0-3]")) {        // credit saver's model size
+            int n = tr.charAt(1) - '0';
+            if ("cmodel".equals(name)) return new String[]{"haiku", "haiku", "sonnet", "opus"}[n];
+            if ("omodel".equals(name)) return new String[]{"lite", "fast", "smart", "best"}[n];
         }
         switch (name) {
             case "lang": return p.getString("lang", "en");
@@ -137,6 +149,7 @@ final class Store {
             case "hard": return p.getString("hard", "claude");
             case "teamhard": return p.getString("teamhard", "off");
             case "strong": return p.getString("strong", "on");
+            case "saver": return p.getString("saver", "on");
             case "cmodel": return p.getString("cmodel", "sonnet");
             case "first": {
                 String v = p.getString("first", "claude");
@@ -147,7 +160,7 @@ final class Store {
     }
 
     void set(String name, String value) {
-        if (!name.matches("lang|level|theme|size|ai|cmodel|first|omodel|easy|medium|hard|teamhard|strong") || value == null || !value.matches("[a-z]{1,8}")) return;
+        if (!name.matches("lang|level|theme|size|ai|cmodel|first|omodel|easy|medium|hard|teamhard|strong|saver") || value == null || !value.matches("[a-z]{1,8}")) return;
         p.edit().putString(name, value).apply();
     }
 
@@ -155,5 +168,39 @@ final class Store {
     synchronized void setModel(String m) {
         if (m == null) p.edit().remove("model").apply();
         else p.edit().putString("model", m).apply();
+    }
+
+    // ------------------------------------------------------------------ what the paid AIs cost, by month
+
+    /** Adds one request's tokens; returns its cost in USD. */
+    synchronized double addUsage(String ai, String model, long[] t) {
+        if (t == null) t = new long[4];
+        double cost = Saver.cost(model, t[0], t[1], t[2], t[3]);
+        double plain = Saver.plain(t[0], t[1], t[2], t[3]);
+        String key = "use_" + new java.text.SimpleDateFormat("yyyyMM", java.util.Locale.US).format(new java.util.Date());
+        try {
+            org.json.JSONObject m = new org.json.JSONObject(p.getString(key, "{}"));
+            org.json.JSONObject a = m.optJSONObject(ai);
+            if (a == null) { a = new org.json.JSONObject(); m.put(ai, a); }
+            a.put("n", a.optInt("n") + 1).put("cost", a.optDouble("cost", 0) + cost)
+             .put("in", a.optLong("in") + t[0] + t[1] + t[2]).put("cached", a.optLong("cached") + t[1]).put("out", a.optLong("out") + t[3]);
+            m.put("saved", m.optDouble("saved", 0) + Math.max(0, plain - cost));
+            p.edit().putString(key, m.toString()).apply();
+        } catch (org.json.JSONException ignored) { }
+        double[] sp = spent.get();
+        if (sp != null) sp[0] += cost;
+        return cost;
+    }
+
+    synchronized String usage() {
+        java.util.Date now = new java.util.Date();
+        String key = "use_" + new java.text.SimpleDateFormat("yyyyMM", java.util.Locale.US).format(now);
+        try {
+            org.json.JSONObject m = new org.json.JSONObject(p.getString(key, "{}"));
+            m.put("month", new java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale.ENGLISH).format(now));
+            return m.toString();
+        } catch (org.json.JSONException e) {
+            return "{}";
+        }
     }
 }
