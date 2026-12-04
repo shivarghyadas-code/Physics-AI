@@ -504,7 +504,7 @@ final class Markup {
         }
         if (spot == null) {
             RectF under = new RectF(from.left, from.bottom + unit * 0.4f, from.left + tw, from.bottom + unit * 0.4f + th);
-            if (under.right <= colR && ink.share(under) < 0.015f) spot = under;
+            if (under.right <= colR && ink.share(under) < 0.025f) spot = under;
         }
         if (spot == null) spot = ink.blank(tw, th, from.left, from.bottom + unit, colL, colR, 0.25f);
         if (spot == null) {                        // the page is full: write under the mistake anyway
