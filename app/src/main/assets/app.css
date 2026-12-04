@@ -359,3 +359,9 @@ html.dark .bk-card { background: #171a33; color: #9fa8ff; border-color: #7c86ff;
 .p-info .pi-u { margin-top: 6px; opacity: .8; }
 .p-info .pi-n { margin-top: 6px; opacity: .8; }
 #pSem { width: 100%; }
+
+/* the teacher that learns the student */
+.ad-info { margin: 8px 0; font-size: .88em; }
+.ad-info ul { margin: 2px 0 8px; padding-left: 18px; }
+.ad-info p { margin: 6px 0 2px; }
+.seg.grid2 { display: grid; grid-template-columns: 1fr 1fr; }

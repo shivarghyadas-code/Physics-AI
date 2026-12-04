@@ -59,6 +59,7 @@
       <button id="lvBtn" class="lv-chip" aria-label="How hard is the question">🎯 Auto</button>
       <button class="mode on" data-mode="ask">Ask</button>
       <button class="mode" data-mode="teach">Teach me</button>
+      <button class="mode" data-mode="visual">🖼️ Picture lesson</button>
       <button class="mode" data-mode="board">Exam answer</button>
       <button class="mode" data-mode="quiz">Quiz me</button>
       <button class="mode" data-mode="check">Check my work</button>
@@ -329,6 +330,21 @@
         <button data-v="msc">MSc</button>
       </div>
       <p class="small" id="levelNote"></p>
+    </section>
+
+    <section class="card" id="adaptCard">
+      <h3>🧠 Your teacher learns you</h3>
+      <p class="small">The app notices how you learn — when you ask for pictures, say you didn't understand, want it simpler,
+        shorter or deeper, and which topics are hard for you (from your questions and your checked answer sheets) — and
+        teaches you that way. It also remembers your question-paper choices. All of it stays on this phone.</p>
+      <div class="seg" id="adOn"><button data-v="true">Learning on</button><button data-v="false">Off</button></div>
+      <p class="small">How to teach me</p>
+      <div class="seg grid2" id="adStyle">
+        <button data-v="auto">Auto ✨</button><button data-v="visual">Pictures first 🖼️</button>
+        <button data-v="steps">Step by step</button><button data-v="short">Short</button>
+      </div>
+      <div id="adInfo" class="ad-info"></div>
+      <button class="pill" id="adReset">Forget what it learned</button>
     </section>
 
     <section class="card">

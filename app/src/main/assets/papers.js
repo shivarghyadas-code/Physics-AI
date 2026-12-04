@@ -386,9 +386,13 @@ window.Papers = (() => {
 
   function init(o) {
     S = o;
+    // the choices made last time come back (the app remembers them on the phone)
+    if (o.saved) ['level', 'exam', 'choice', 'ans', 'len', 'sem'].forEach((k) => { if (typeof o.saved[k] === 'string') st[k] = o.saved[k]; });
+    if (!LEVELS.some((x) => x[0] === st.level)) st.level = 'xii';
     q('#pSem').onchange = (e) => { st.sem = e.target.value; };
     q('#pMake').onclick = () => {
       const t = build();
+      if (o.remember) o.remember(JSON.stringify(st));
       q('#paperSheet').hidden = true;
       o.make(t);
     };
