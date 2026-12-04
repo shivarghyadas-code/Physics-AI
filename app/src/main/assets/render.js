@@ -41,7 +41,7 @@
     s = s.replace(/\\([A-Za-z]+)/g, (m, w) => TEX[w] != null ? TEX[w] : w);
     s = s.replace(/_\{([^{}]*)\}/g, (m, x) => script(x, DSUB)).replace(/_([A-Za-z0-9+\-])/g, (m, x) => script(x, DSUB));
     s = s.replace(/\^\{([^{}]*)\}/g, (m, x) => script(x, DSUP)).replace(/\^([A-Za-z0-9+\-−])/g, (m, x) => script(x, DSUP));
-    return s.replace(/[{}]/g, '').replace(/\\,|\;|\\!|~/g, ' ');
+    return s.replace(/[{}]/g, '').replace(/\\,|\;|\\!|~/g, ' ').replace(/\\+(?=[^A-Za-z]|$)/g, '');
   }
   function svgText(s) {
     // only inside <text>/<tspan> content: $…$, \( … \) and bare \commands

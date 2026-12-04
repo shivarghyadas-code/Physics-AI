@@ -166,6 +166,27 @@
     });
     return c;
   }
+  // ---- any answer as a PDF
+  function questionFor(index) {
+    for (let i = index - 1; i >= 0; i--) if (S.msgs[i] && S.msgs[i].role === 'user') return S.msgs[i].text || '';
+    return '';
+  }
+  function makeDoc(m, index) {
+    if (S.docBusy || !window.DocPdf) return;
+    S.docBusy = true;
+    const chatId = S.chatId;
+    toast('Making the PDF…');
+    DocPdf.make(m.text, {
+      render: (t) => PhysicsRender.render(t, false),
+      fit: null,
+      app: 'Physics AI',
+      question: questionFor(index),
+      send: (i, n, b64) => call('paperPage', i, n, b64),
+      done: (n, title) => call('docDone', chatId, index, n, title),
+      progress: (t) => toast(t)
+    }).catch((e) => { S.docBusy = false; toast('Could not make the PDF: ' + e.message); });
+  }
+
   function makeBooklet(m, index) {
     if (S.bookletBusy || !window.Booklet) return;
     S.bookletBusy = true;
@@ -292,6 +313,12 @@
     if (!m.error) {
       add('Copy', () => { call('copy', m.text); toast('Copied'); });
       add('Share', () => call('share', m.text));
+      if (m.dpdf) {
+        add('📄 Open PDF', () => call('openDoc', S.chatId, index, false));
+        add('Share PDF', () => call('openDoc', S.chatId, index, true));
+      } else {
+        add(S.docBusy ? 'Making PDF…' : '📄 PDF', () => makeDoc(m, index));
+      }
     }
     if (isLast && !S.busy) {
       const since = S.msgs.slice(lastUserIndex() + 1);
@@ -432,6 +459,15 @@
       if (note) note.textContent = lv + ' → ' + (agent || 'teacher') + ' · '
         + (ai === 'team' ? 'all AIs together…' : aiLong(ai, level) + ' is working…');
     },
+    /** an answer PDF is saved (json = the updated chat; where = its place in Downloads), or failed (json = '') */
+    onDocPdf(chatId, index, json, where) {
+      S.docBusy = false;
+      if (!json || chatId !== S.chatId) { if (json === '') renderAll(); return; }
+      S.msgs = JSON.parse(json).messages || [];
+      renderAll();
+      toast(where ? 'PDF saved in ' + where : 'PDF ready');
+      call('openDoc', chatId, index, false);
+    },
     /** the booklet PDF is saved (json = the updated chat), or failed (json = '') */
     onPaperPdf(chatId, index, json) {
       S.bookletBusy = false;
@@ -455,6 +491,7 @@
       renderAll();
       const lastIdx = S.msgs.length - 1, lastMsg = S.msgs[lastIdx];
       if (lastMsg && lastMsg.paper && lastMsg.booklet && !lastMsg.qpdf && !lastMsg.error) setTimeout(() => makeBooklet(lastMsg, lastIdx), 300);
+      else if (lastMsg && lastMsg.autopdf && !lastMsg.dpdf && !lastMsg.error) setTimeout(() => makeDoc(lastMsg, lastIdx), 300);
       // keep the start of the new answer in view instead of jumping to its end
       const last = $('#msgs').lastElementChild;
       if (last) last.scrollIntoView({ block: 'start' });

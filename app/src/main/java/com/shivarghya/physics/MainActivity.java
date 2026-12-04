@@ -384,6 +384,7 @@ public final class MainActivity extends Activity {
                 }
                 String note = Tutor.modeNote(mode, m.optInt("marks"), level, names.size());
                 String an = adapt.messageNote(mode, text);
+                if (wantsPdf(m) && !"paper".equals(mode) && !"check".equals(mode)) an = an.isEmpty() ? PDF_NOTE : an + "\n\n" + PDF_NOTE;
                 if (!an.isEmpty()) note = note.isEmpty() ? an : note + "\n\n" + an;
                 if ("check".equals(mode)) {
                     String bk = bookletNote(m.optString("text"));
@@ -400,6 +401,53 @@ public final class MainActivity extends Activity {
     }
 
     /** In "Check my work" with photos: draw the red-ink marks on the pages and save the PDF. */
+    // ------------------------------------------------------------------ any answer as a PDF
+
+    private static final java.util.regex.Pattern PDF_STRONG = java.util.regex.Pattern.compile(
+            "(?i)(পিডিএফ|पीडीएफ|\\b(as|in|into)\\s+(a\\s+)?pdf\\b"
+            + "|\\bpdf\\b[^.?!\\n]{0,24}\\b(banao|banai|bana|dao|dio|chai|chahiye|korbe|kore|koro|format|file|form|version|copy)\\b"
+            + "|\\b(make|create|generate|prepare|export|convert|download|save)\\b[^.?!\\n]{0,40}\\bpdf\\b)");
+    private static final java.util.regex.Pattern PDF_WEAK = java.util.regex.Pattern.compile(
+            "(?i)\\b(give|send|want|need|share)\\b[^.?!\\n]{0,40}\\bpdf\\b");
+
+    /** The student asks for the answer as a PDF ("make a pdf of the solution", "pdf banao", "as a PDF"). */
+    static boolean wantsPdf(JSONObject m) {
+        String t = m.optString("text");
+        if (t.isEmpty()) return false;
+        if (PDF_STRONG.matcher(t).find()) return true;
+        // "give me the answers of this pdf" with a PDF attached is about the attached PDF, not a request for one
+        return PDF_WEAK.matcher(t).find() && m.optJSONObject("pdf") == null && m.optJSONArray("imgs") == null;
+    }
+
+    static final String PDF_NOTE = "[The app turns your answer into a PDF file for the student automatically. Write the "
+            + "complete, well-organised content for that document — a clear title, headings, every step, diagrams — and do "
+            + "not say that you cannot make PDFs or files.]";
+
+    /** Copies a PDF into Downloads/<app name>; returns where, or null (Android 9 and older: shared instead). */
+    private String toDownloads(File f, String title) {
+        if (Build.VERSION.SDK_INT < 29) return null;
+        String app = getApplicationInfo().loadLabel(getPackageManager()).toString();
+        String name = (title == null ? "Answer" : title).replaceAll("[\\\\/:*?\"<>|\\n\\r\\t]", " ").replaceAll("\\s+", " ").trim();
+        if (name.isEmpty()) name = "Answer";
+        if (name.length() > 60) name = name.substring(0, 60).trim();
+        name += " " + new java.text.SimpleDateFormat("d MMM HH.mm", java.util.Locale.ENGLISH).format(new java.util.Date()) + ".pdf";
+        try {
+            android.content.ContentValues v = new android.content.ContentValues();
+            v.put(MediaStore.Downloads.DISPLAY_NAME, name);
+            v.put(MediaStore.Downloads.MIME_TYPE, "application/pdf");
+            v.put(MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/" + app);
+            Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+            if (u == null) return null;
+            try (java.io.OutputStream os = getContentResolver().openOutputStream(u)) {
+                if (os == null) return null;
+                os.write(Chats.readAll(f));
+            }
+            return "Downloads/" + app + "/" + name;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
     /** The AI that double-checks an answer: a different one, free Gemini first; the same one if it is the only key. */
     private String checker(String ai) {
         for (String a : new String[]{"gemini", "claude", "openai"}) if (!a.equals(ai) && store.has(a)) return a;
@@ -891,6 +939,7 @@ public final class MainActivity extends Activity {
                             store.rememberBooklet(bk.optString("serial"), bk.optString("qb"), id);
                         }
                         if (picked) reply.put("picked", true);
+                        if (!"paper".equals(qmode) && !"check".equals(qmode) && wantsPdf(lastUser(chat))) reply.put("autopdf", true);
                         if (second) reply.put("second", true);
                         reply.put("text", adapt.digest(reply.optString("text"), qmode));
                         markScript(forAi, reply, notes);
@@ -1254,6 +1303,77 @@ public final class MainActivity extends Activity {
         }
 
         /** One page picture of the question-paper booklet (JPEG, base64), page i of total. */
+        /** All pages of an answer PDF drawn: join them, keep the PDF with the chat, copy it to Downloads and show it. */
+        @JavascriptInterface
+        public void docDone(String chatId, int index, int total, String title) {
+            work.execute(() -> {
+                try {
+                    JSONObject chat = chats.load(chatId);
+                    JSONObject m = chat == null ? null : chat.getJSONArray("messages").optJSONObject(index);
+                    if (m == null) throw new IOException("The answer was not found.");
+                    File dir = new File(getCacheDir(), "booklet");
+                    String name = "d" + System.currentTimeMillis() + ".pdf";
+                    File out = new File(chats.imageDir(chatId), name);
+                    try (java.io.OutputStream os = new java.io.BufferedOutputStream(new java.io.FileOutputStream(out), 1 << 16)) {
+                        JpegPdf pdf = new JpegPdf(os, total);
+                        for (int i = 0; i < total; i++) {
+                            File f = new File(dir, i + ".jpg");
+                            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                            o.inJustDecodeBounds = true;
+                            android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+                            if (o.outWidth <= 0) throw new IOException("Page " + (i + 1) + " is missing.");
+                            pdf.addPage(Chats.readAll(f), o.outWidth, o.outHeight);
+                        }
+                        pdf.finish();
+                    }
+                    String old = m.optString("dpdf");
+                    if (!old.isEmpty()) {
+                        File of = chats.image(chatId, old);
+                        if (of != null) {
+                            //noinspection ResultOfMethodCallIgnored
+                            of.delete();
+                        }
+                    }
+                    m.put("dpdf", name);
+                    String where = toDownloads(out, title);
+                    if (where != null) m.put("dpdfAt", where);
+                    chats.save(chat);
+                    js("App.onDocPdf(" + q(chatId) + "," + index + "," + q(chats.toScreen(chat)) + "," + q(where == null ? "" : where) + ")");
+                } catch (Exception e) {
+                    toast("Could not make the PDF: " + e.getMessage());
+                    js("App.onDocPdf(" + q(chatId) + "," + index + ",'','')");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openDoc(String chatId, int index, boolean share) {
+            JSONObject c = chats.load(chatId);
+            JSONArray ms = c == null ? null : c.optJSONArray("messages");
+            JSONObject m = ms == null ? null : ms.optJSONObject(index);
+            String name = m == null ? "" : m.optString("dpdf");
+            if (name.isEmpty() || chats.image(chatId, name) == null) { toast("The PDF was not found. Make it again."); return; }
+            Uri u = PhotoProvider.imageUri(chatId, name);
+            Intent i;
+            if (share) {
+                Intent send = new Intent(Intent.ACTION_SEND).setType("application/pdf")
+                        .putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                send.setClipData(ClipData.newRawUri("pdf", u));
+                i = Intent.createChooser(send, "Share PDF");
+            } else {
+                i = new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/pdf")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
+            final Intent go = i;
+            main.post(() -> {
+                try {
+                    startActivity(go);
+                } catch (ActivityNotFoundException e) {
+                    toast("No PDF viewer found. Install Google Drive or a PDF reader.");
+                }
+            });
+        }
+
         @JavascriptInterface
         public boolean paperPage(int i, int total, String b64) {
             try {

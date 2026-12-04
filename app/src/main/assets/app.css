@@ -375,3 +375,20 @@ html.dark .bk-card { background: #171a33; color: #9fa8ff; border-color: #7c86ff;
 .p-units p { width: 100%; margin: 0; }
 .p-units .chap { font-size: .82em; }
 .p-units .chap.on { background: var(--brand); color: #fff; }
+
+/* any answer as a PDF (laid out off screen, then drawn page by page) */
+.dp-host { position: fixed; left: -20000px; top: 0; width: 794px; z-index: -1; pointer-events: none; }
+.dp-src { width: 666px; }
+.dp-page { --ink: #1b1d2a; --muted: #5d6275; --line: #d9dce6; --card: #fff; --bg: #fff; --code: #f2f3f8;
+  width: 794px; height: 1123px; box-sizing: border-box; padding: 92px 64px 70px; background: #fff; color: #1b1d2a;
+  position: relative; overflow: hidden; margin-bottom: 8px; font-size: 15px; line-height: 1.55; }
+.dp-head { position: absolute; left: 64px; right: 64px; top: 34px; display: flex; justify-content: space-between; gap: 16px;
+  border-bottom: 2px solid #0f766e; padding-bottom: 8px; font-size: 12px; color: #5d6275; }
+.dp-head b { color: #0f766e; font-size: 13px; white-space: nowrap; }
+.dp-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-foot { position: absolute; left: 64px; right: 64px; bottom: 30px; display: flex; justify-content: space-between;
+  border-top: 1px solid #d9dce6; padding-top: 6px; font-size: 11px; color: #5d6275; }
+.dp-body { height: 961px; overflow: hidden; }
+.dp-body > :first-child { margin-top: 0; }
+.dp-title { font-size: 22px; margin: 0 0 12px; color: #0f766e; }
+.dp-body svg { max-width: 100%; height: auto; }
