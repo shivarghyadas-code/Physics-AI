@@ -46,18 +46,22 @@ final class Markup {
                 + "- Circle every mistake (wrong word, number, formula, step, unit) and write the correction right next to it, in "
                 + "the blank space between the ruled lines; when the explanation is longer, write it in the nearest blank space "
                 + "and draw an arrow to it.\n"
-                + "- Circle every misspelt word, write the right spelling beside it and \"−½\".\n"
+                + "- Circle EVERY misspelt word, each time it occurs (e.g. \"reactent\", \"cocentration\", \"temparature\", "
+                + "\"transitaion\"), write the right spelling beside it and \"−½\". Go through every line of every page for this.\n"
                 + "- Tick (✓) each correct key step and correct final answer; cross (✗) each wrong final answer.\n"
                 + "- Where an answer went wrong, write the correct working and answer in red in the blank space after it, "
                 + "short, as a teacher does (several lines are fine).\n"
                 + "- Write each question's marks in the MARKS column on the right, level with the line where its answer "
-                + "starts; when spelling marks were cut, write \"sp −1\" under it and the net mark \"= 0\".\n"
+                + "starts: \"text\" = the marks the answer earned BEFORE the spelling cut, \"sp\" = the spelling cut (e.g. "
+                + "\"sp −1\"); the app writes the net mark. In \"questions\", \"got\" is the net mark after the cut.\n"
                 + "- If page 1 is the answer-script cover with a \"FOR EXAMINER'S USE ONLY\" marks grid, fill it: each "
                 + "question's marks in its box (0 for a question not attempted), the total in the Total box, the total in "
                 + "words on its line, and one short line under it with the spelling cut and the questions not attempted.\n"
-                + "- Count the WHOLE paper: full marks = the paper's full marks (from the question paper / booklet if known); a "
-                + "question not attempted gets 0 and is listed. At the end of the last answer write a red note of the questions "
-                + "not attempted and the marks lost.\n\n"
+                + "- Count the WHOLE paper: full marks = the paper's full marks (from the question paper / booklet if known); "
+                + "list every question of the paper in \"questions\", a question not attempted with got 0 and \"na\": true. "
+                + "(The app writes the closing note of questions not attempted and the total itself.)\n"
+                + "- Write only marking, corrections and solutions on the pages — never remarks about the script or about your "
+                + "own work (no \"cover filled\", \"checked\", \"see report\").\n\n"
                 + "FINALLY end your reply with one code block that starts with ```marks and contains only JSON in this shape:\n"
                 + "{\"questions\":[{\"q\":\"1(A)\",\"got\":2,\"max\":3},{\"q\":\"6\",\"got\":0,\"max\":4,\"na\":true}],"
                 + "\"total\":{\"got\":7.5,\"max\":35},\"grid\":true,"
@@ -170,7 +174,7 @@ final class Markup {
             if (summary) addPage(pdf, cover(marks, title));
             JSONArray pg = marks.optJSONArray("pages");
             for (int i = 0; i < pages.size(); i++) {
-                Bitmap b = drawPage(pages.get(i), findPage(pg, i + 1));
+                Bitmap b = drawPage(pages.get(i), findPage(pg, i + 1), marks);
                 if (b == null) b = blank();
                 addPage(pdf, b);
             }
@@ -208,7 +212,20 @@ final class Markup {
 
     // ------------------------------------------------------------------ pens
 
+    private static volatile Typeface handFont;
+
+    /** Loads the handwriting font (Kalam Bold, OFL) shipped in assets/fonts; phones differ in what "casual" is. */
+    static void useFont(android.content.res.AssetManager am) {
+        if (handFont != null) return;
+        try {
+            handFont = Typeface.createFromAsset(am, "fonts/kalam.ttf");
+        } catch (RuntimeException e) {
+            handFont = null;
+        }
+    }
+
     private static Typeface hand(boolean italic) {
+        if (handFont != null) return handFont;
         Typeface t = Typeface.create("casual", italic ? Typeface.BOLD_ITALIC : Typeface.BOLD);
         return t != null ? t : Typeface.defaultFromStyle(italic ? Typeface.BOLD_ITALIC : Typeface.BOLD);
     }
@@ -251,7 +268,7 @@ final class Markup {
 
     // ------------------------------------------------------------------ one page
 
-    static Bitmap drawPage(File photo, JSONObject page) {
+    static Bitmap drawPage(File photo, JSONObject page, JSONObject marks) {
         BitmapFactory.Options o = new BitmapFactory.Options();
         Bitmap src = BitmapFactory.decodeFile(photo.getAbsolutePath(), o);
         if (src == null) return null;
@@ -261,7 +278,7 @@ final class Markup {
         c.drawColor(Color.WHITE);
         c.drawBitmap(src, null, new RectF(0, 0, b.getWidth(), b.getHeight()), new Paint(Paint.FILTER_BITMAP_FLAG));
         src.recycle();
-        if (page != null) draw(c, b.getWidth(), b.getHeight(), page);
+        if (page != null) draw(c, new Ink(b), b.getWidth(), b.getHeight(), page, marks);
         return b;
     }
 
@@ -275,167 +292,358 @@ final class Markup {
         return new RectF(x1, y1, x2, y2);
     }
 
-    /** Draws the marks for one page onto a canvas of size w x h. Separate so it can be tested. */
-    static void draw(Canvas c, int w, int h, JSONObject page) {
+    /** Draws the marks for one page onto a canvas of size w x h; ink tells where the student's writing is. */
+    static void draw(Canvas c, Ink ink, int w, int h, JSONObject page, JSONObject marks) {
         float unit = w / 100f;
+        // the answer column, where notes may go (left of the MARKS column, right of the Q. NO. column)
+        float colL = w * 0.08f, colR = w * 0.87f;
         Paint line = pen(unit * 0.28f);
-        TextPaint note = ink(unit * 2.0f, true);
-        TextPaint small = ink(unit * 1.75f, true);
+        TextPaint note = ink(unit * 2.0f, false);
+        TextPaint small = ink(unit * 1.8f, false);
 
         JSONArray items = page.optJSONArray("items");
         if (items != null) {
+            // circles and ticks first, so the notes can keep clear of them
+            java.util.List<Runnable> later = new java.util.ArrayList<>();
             for (int i = 0; i < items.length(); i++) {
                 JSONObject it = items.optJSONObject(i);
                 if (it == null) continue;
+                String kind = it.optString("kind", "wrong");
+                if ("dropped".equals(kind)) continue;
+                String fix0 = it.optString("fix", "").trim().replace("\\n", "\n");
+                RectF at = rect(it.optJSONArray("at"), w, h);
+                if (it.optBoolean("auto")) {           // the closing note: after the last writing on the page
+                    if (fix0.isEmpty()) continue;
+                    later.add(() -> {
+                        StaticLayout l = layout(fix0, note, (int) (colR - colL - unit * 4));
+                        float y0 = ink.lastInk(colL, colR) + unit * 2;
+                        RectF spot = ink.blank(widest(l), l.getHeight(), colL + unit * 2, y0, colL, colR, 0.6f);
+                        if (spot == null) spot = new RectF(colL + unit * 2, Math.min(y0, h - l.getHeight() - unit), colR, h);
+                        write(c, l, spot.left, spot.top);
+                        ink.fill(new RectF(spot.left, spot.top, spot.left + widest(l), spot.top + l.getHeight()));
+                    });
+                    continue;
+                }
                 RectF r = rect(it.optJSONArray("box"), w, h);
                 if (r == null) continue;
-                String kind = it.optString("kind", "wrong");
-                String fix = it.optString("fix", "").trim().replace("\\n", "\n");
-                RectF at = rect(it.optJSONArray("at"), w, h);
+                String fix = fix0;
 
                 switch (kind) {
                     case "ok":
+                        if (ink.share(r) < 0.004f) continue;            // nothing written there: the spot is wrong
                         tick(c, Math.min(r.right + unit * 0.8f, w - unit * 3.5f), r.centerY(), unit * 2.4f, line);
-                        if (!fix.isEmpty()) writeBeside(c, fix, r, small, w, h, unit, false);
+                        ink.fill(new RectF(r.right, r.top, r.right + unit * 3.5f, r.bottom));
+                        if (!fix.isEmpty()) later.add(() -> besides(c, ink, fix, r, small, w, h, unit, line));
                         continue;
                     case "cross":
+                        if (ink.share(r) < 0.004f) continue;
                         cross(c, Math.min(r.right + unit * 0.8f, w - unit * 3.5f), r.centerY(), unit * 1.4f, line);
-                        if (!fix.isEmpty()) writeNote(c, fix, r, at, note, line, w, h, unit);
+                        ink.fill(new RectF(r.right, r.top, r.right + unit * 3.5f, r.bottom));
+                        if (!fix.isEmpty()) later.add(() -> writeNote(c, ink, fix, r, at, note, line, w, h, unit, colL, colR));
                         continue;
                     case "blank":
                     case "extra": {
                         float pad = unit;
                         c.drawLine(r.left + pad, r.top + pad, r.right - pad, r.bottom - pad, line);
                         c.drawLine(r.right - pad, r.top + pad, r.left + pad, r.bottom - pad, line);
-                        if (fix.isEmpty()) fix = "extra".equals(kind) ? "Extra — not counted" : "Left blank";
-                        StaticLayout l = layout(fix, note, (int) Math.max(unit * 14, r.width() * 0.6f));
+                        String t = fix.isEmpty() ? ("extra".equals(kind) ? "Extra — not counted" : "Left blank") : fix;
+                        StaticLayout l = layout(t, note, (int) Math.max(unit * 14, r.width() * 0.6f));
                         write(c, l, r.centerX() - widest(l) / 2, r.centerY() - l.getHeight() / 2f);
                         continue;
                     }
                     case "text": {
                         if (fix.isEmpty()) continue;
-                        drawText(c, fix, r, it.optBoolean("circle"), unit, line);
+                        boolean circle = it.optBoolean("circle"), cell = it.optBoolean("cell");
+                        later.add(() -> drawText(c, ink, fix, r, circle, cell, unit, line, colL, colR));
                         continue;
                     }
                     case "missing": {
                         caret(c, r.centerX(), r.bottom, unit * 1.3f, line);
-                        if (!fix.isEmpty()) writeNote(c, fix, new RectF(r.centerX() - 1, r.bottom, r.centerX() + 1, r.bottom + 1), at, small, line, w, h, unit);
+                        RectF from = new RectF(r.centerX() - unit, r.bottom - unit, r.centerX() + unit, r.bottom + unit);
+                        if (!fix.isEmpty()) later.add(() -> writeNote(c, ink, fix, from, at, small, line, w, h, unit, colL, colR));
                         continue;
                     }
                     default: {
+                        if (ink.share(r) < 0.006f) continue;            // an empty circle helps nobody: the spot is wrong
                         // circle round the mistake: an oval a little bigger than the handwriting, slightly hand-drawn
                         float px = Math.max(unit * 0.7f, r.width() * 0.06f), py = Math.max(unit * 0.6f, r.height() * 0.22f);
                         RectF oval = new RectF(r.left - px, r.top - py, r.right + px, r.bottom + py);
                         handOval(c, oval, line);
                         if ("spelling".equals(kind)) {
                             String cut = it.optString("cut", "−½");
-                            if (!fix.isEmpty()) writeBeside(c, fix, oval, small, w, h, unit, true);
                             if (!cut.isEmpty()) {
                                 TextPaint cp = ink(unit * 1.8f, false);
                                 float cw = cp.measureText(cut);
-                                float cx = Math.min(oval.right + unit * 0.4f, w - cw - unit * 0.5f);
-                                c.drawText(cut, cx, Math.max(oval.top + unit * 0.2f, unit * 2), cp);
+                                float cx = Math.min(oval.right + unit * 0.2f, w - cw - unit * 0.5f);
+                                float cy = Math.max(oval.top + unit * 0.4f, unit * 2);
+                                c.drawText(cut, cx, cy, cp);
+                                ink.fill(new RectF(cx, cy - unit * 2, cx + cw, cy));
                             }
+                            if (!fix.isEmpty()) later.add(() -> besides(c, ink, fix, oval, small, w, h, unit, line));
                         } else if (!fix.isEmpty()) {
-                            writeNote(c, fix, oval, at, note, line, w, h, unit);
+                            later.add(() -> writeNote(c, ink, fix, oval, at, note, line, w, h, unit, colL, colR));
                         }
                     }
                 }
             }
+            for (Runnable r : later) r.run();
         }
 
-        // marks in the MARKS column, with the spelling cut and the net mark under them
+        // marks in the MARKS column: the marks for the answer, the spelling cut under it, and the net mark
         JSONArray ms = page.optJSONArray("marks");
         if (ms != null) {
             TextPaint big = ink(unit * 3.0f, false);
             for (int i = 0; i < ms.length(); i++) {
                 JSONObject m = ms.optJSONObject(i);
                 if (m == null) continue;
-                String t = m.optString("text", "").trim();
-                if (t.isEmpty()) continue;
+                String[] show = markLines(m, marks);
+                if (show == null) continue;
                 float y = clamp(m.optDouble("y", 50)) * h / 1000f;
                 float colX = m.has("x") ? clamp(m.optDouble("x")) * w / 1000f : w * 0.935f;
-                float tw = big.measureText(t);
+                float tw = big.measureText(show[0]);
                 float x = Math.min(colX - tw / 2, w - tw - unit);
                 float base = Math.max(unit * 3, y + unit * 1.2f);
-                c.drawText(t, x, base, big);
-                String sp = m.optString("sp", "").trim(), net = m.optString("net", "").trim();
-                if (!sp.isEmpty()) {
-                    float sw = small.measureText(sp);
-                    c.drawText(sp, Math.min(colX - sw / 2, w - sw - unit * 0.5f), base + unit * 2.6f, small);
-                }
-                if (!net.isEmpty()) {
+                c.drawText(show[0], x, base, big);
+                if (show[1] != null) {
+                    float sw = small.measureText(show[1]);
+                    c.drawText(show[1], Math.min(colX - sw / 2, w - sw - unit * 0.5f), base + unit * 2.6f, small);
                     TextPaint np = ink(unit * 2.4f, false);
-                    float nw = np.measureText(net);
-                    float nx = Math.min(colX - nw / 2, w - nw - unit * 0.5f), ny = base + unit * (sp.isEmpty() ? 2.8f : 5.2f);
-                    c.drawText(net, nx, ny, np);
+                    float nw = np.measureText(show[2]);
+                    float nx = Math.min(colX - nw / 2, w - nw - unit * 0.5f), ny = base + unit * 5.4f;
+                    c.drawText(show[2], nx, ny, np);
                     c.drawLine(nx, ny + unit * 0.6f, nx + nw, ny + unit * 0.6f, line);
                 }
             }
         }
     }
 
-    /** Short text right beside a mark: below it if there is room, else above, else to the right. */
-    private static void writeBeside(Canvas c, String text, RectF r, TextPaint p, int w, int h, float unit, boolean preferBelow) {
+    /**
+     * What goes in the MARKS column: {marks, "sp −1" or null, "= net"}. The marks are those for the answer before
+     * the spelling cut; the net is worked out here so the column always adds up.
+     */
+    static String[] markLines(JSONObject m, JSONObject marks) {
+        double gross = number(m.optString("text"));
+        double cut = Math.abs(number(m.optString("sp")));
+        if (Double.isNaN(gross)) {
+            JSONObject q = question(marks, m.optString("q"));
+            if (q == null) return null;
+            gross = q.optDouble("got", 0) + (Double.isNaN(cut) ? 0 : cut);
+        }
+        if (Double.isNaN(cut) || cut < 0.01) return new String[]{num(gross), null, null};
+        return new String[]{num(gross), "sp −" + num(cut), "= " + num(Math.max(0, gross - cut))};
+    }
+
+    static JSONObject question(JSONObject marks, String q) {
+        JSONArray qs = marks == null ? null : marks.optJSONArray("questions");
+        if (qs == null || q == null) return null;
+        for (int i = 0; i < qs.length(); i++) {
+            JSONObject o = qs.optJSONObject(i);
+            if (o != null && q.equalsIgnoreCase(o.optString("q"))) return o;
+        }
+        return null;
+    }
+
+    /** "1½" -> 1.5, "2.0" -> 2, "sp -1" -> 1 (sign dropped by the caller), "" -> NaN */
+    static double number(String s) {
+        if (s == null) return Double.NaN;
+        java.util.regex.Matcher mt = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)?\\s*([½¼¾])?").matcher(s);
+        while (mt.find()) {
+            if (mt.group(1) == null && mt.group(2) == null) continue;
+            double v = mt.group(1) == null ? 0 : Double.parseDouble(mt.group(1));
+            String f = mt.group(2);
+            if (f != null) v += "½".equals(f) ? 0.5 : "¼".equals(f) ? 0.25 : 0.75;
+            return v;
+        }
+        return Double.NaN;
+    }
+
+    /** A short correction (a spelling) right by the circle: under it, over it or after it, wherever the paper is clear. */
+    private static void besides(Canvas c, Ink ink, String text, RectF r, TextPaint p, int w, int h, float unit, Paint line) {
         StaticLayout l = layout(text, p, (int) (unit * 34));
         float tw = widest(l), th = l.getHeight();
-        float x = Math.max(unit, Math.min(r.left, w - tw - unit));
-        float y = preferBelow ? r.bottom + unit * 0.1f : r.top - th - unit * 0.1f;
-        if (y + th > h - unit) y = r.top - th - unit * 0.1f;
-        if (y < unit) y = r.bottom + unit * 0.1f;
-        write(c, l, x, y);
+        float[][] tries = {
+                {r.left, r.bottom + unit * 0.1f},
+                {r.left, r.top - th - unit * 0.1f},
+                {r.right + unit * 0.5f, r.centerY() - th / 2},
+                {r.right - tw, r.bottom + unit * 0.1f},
+                {r.left - tw - unit * 0.5f, r.centerY() - th / 2}};
+        float best = Float.MAX_VALUE, bx = 0, by = 0;
+        for (float[] t : tries) {
+            float x = Math.max(unit * 0.5f, Math.min(t[0], w - tw - unit * 0.5f)), y = Math.max(unit * 0.5f, Math.min(t[1], h - th - unit * 0.5f));
+            float s = ink.share(new RectF(x, y, x + tw, y + th));
+            if (s < best - 0.002f) { best = s; bx = x; by = y; }
+        }
+        if (best > 0.03f) {                       // no room right by it: nearest clear space, with an arrow
+            RectF spot = ink.blank(tw, th, r.left, r.bottom + unit, w * 0.08f, w * 0.87f, 0.12f);
+            if (spot != null) {
+                bx = spot.left; by = spot.top;
+                RectF tr = new RectF(bx, by, bx + tw, by + th);
+                float[] a = edge(tr, r.centerX(), r.centerY());
+                float[] b = edge(r, a[0], a[1]);
+                arrow(c, a[0], a[1], b[0], b[1], unit * 0.8f, line);
+            }
+        }
+        write(c, l, bx, by);
+        ink.fill(new RectF(bx, by, bx + tw, by + th));
     }
 
     /**
-     * A correction: in the blank space the AI chose (with an arrow from the mistake to it), or, without one, just under
-     * the mistake (or above it at the bottom of the page) with a short arrow.
+     * A correction: in the blank space the AI chose if it is really blank, otherwise in the nearest clear space; an
+     * arrow joins it to the mistake when it is not right next to it.
      */
-    private static void writeNote(Canvas c, String text, RectF from, RectF at, TextPaint p, Paint line, int w, int h, float unit) {
-        if (at != null) {
-            float width = Math.max(unit * 16, Math.min(at.width(), w - at.left - unit));
-            TextPaint tp = p;
-            StaticLayout l = layout(text, tp, (int) width);
-            // shrink a little if it does not fit the space given
-            for (int k = 0; k < 3 && l.getHeight() > at.height() * 1.3f; k++) {
-                tp = ink(tp.getTextSize() * 0.88f, true);
-                l = layout(text, tp, (int) width);
-            }
-            float tx = at.left, ty = Math.max(unit * 0.5f, Math.min(at.top, h - l.getHeight() - unit * 0.5f));
-            RectF tr = new RectF(tx, ty, tx + widest(l), ty + l.getHeight());
-            if (!RectF.intersects(tr, from) && distance(tr, from) > unit * 2.5f) {
-                float[] a = edge(tr, from.centerX(), from.centerY());
-                float[] b = edge(from, a[0], a[1]);
-                arrow(c, a[0], a[1], b[0], b[1], unit, line);
-            }
-            write(c, l, tx, ty);
-            return;
-        }
-        StaticLayout l = layout(text, p, (int) (unit * 46));
+    private static void writeNote(Canvas c, Ink ink, String text, RectF from, RectF at, TextPaint p, Paint line,
+                                  int w, int h, float unit, float colL, float colR) {
+        float width = at != null ? Math.max(unit * 16, Math.min(at.width(), colR - at.left)) : Math.min(unit * 46, colR - colL);
+        StaticLayout l = layout(text, p, (int) width);
         float tw = widest(l), th = l.getHeight();
-        float x = Math.max(unit, Math.min(from.left, w * 0.9f - tw));
-        float y = from.bottom + unit * 1.6f;
-        boolean below = y + th < h - unit * 2;
-        if (!below) y = from.top - th - unit * 1.6f;
-        write(c, l, x, Math.max(unit * 0.5f, y));
-        float ax = Math.max(x + unit, Math.min(from.centerX(), x + tw - unit));
-        if (below) arrow(c, ax, y - unit * 0.2f, from.centerX(), from.bottom, unit * 0.7f, line);
-        else arrow(c, ax, y + th + unit * 0.2f, from.centerX(), from.top, unit * 0.7f, line);
+        RectF spot = null;
+        if (at != null) {
+            float ty = Math.max(unit * 0.5f, Math.min(at.top, h - th - unit * 0.5f));
+            RectF tr = new RectF(at.left, ty, at.left + tw, ty + th);
+            if (ink.share(tr) < 0.02f) spot = tr;
+        }
+        if (spot == null) {
+            RectF under = new RectF(from.left, from.bottom + unit * 0.4f, from.left + tw, from.bottom + unit * 0.4f + th);
+            if (under.right <= colR && ink.share(under) < 0.015f) spot = under;
+        }
+        if (spot == null) spot = ink.blank(tw, th, from.left, from.bottom + unit, colL, colR, 0.25f);
+        if (spot == null) {                        // the page is full: write under the mistake anyway
+            float x = Math.max(colL, Math.min(from.left, colR - tw)), y = Math.min(from.bottom + unit * 0.4f, h - th - unit * 0.5f);
+            spot = new RectF(x, y, x + tw, y + th);
+        }
+        if (!RectF.intersects(spot, from) && distance(spot, from) > unit * 2f) {
+            float[] a = edge(spot, from.centerX(), from.centerY());
+            float[] b = edge(from, a[0], a[1]);
+            arrow(c, a[0], a[1], b[0], b[1], unit, line);
+        }
+        write(c, l, spot.left, spot.top);
+        ink.fill(new RectF(spot.left, spot.top, spot.left + tw, spot.top + th));
     }
 
-    /** Red writing filling a box: grid entries, the correct working, notes. */
-    private static void drawText(Canvas c, String text, RectF r, boolean circle, float unit, Paint line) {
+    /** Red writing in a box: cover-grid entries (centred in the cell), the correct working, notes. */
+    private static void drawText(Canvas c, Ink ink, String text, RectF r, boolean circle, boolean cell, float unit,
+                                 Paint line, float colL, float colR) {
         int lines = text.split("\n", -1).length;
-        float size = Math.max(unit * 1.6f, Math.min(unit * 3.2f, r.height() / (lines * 1.25f)));
-        TextPaint p = ink(size, true);
-        StaticLayout l = layout(text, p, (int) Math.max(unit * 6, r.width()));
-        // a single short entry (a box in the marks grid) is centred in its box
-        boolean single = lines == 1 && l.getLineCount() == 1 && widest(l) < r.width();
-        float x = single ? r.centerX() - widest(l) / 2 : r.left;
-        float y = single ? r.centerY() - l.getHeight() / 2f : r.top;
+        float size = cell ? Math.min(unit * 3.2f, r.height() * 0.8f)
+                : Math.max(unit * 1.8f, Math.min(unit * 2.6f, r.height() / (lines * 1.3f)));
+        TextPaint p = ink(size, false);
+        StaticLayout l = layout(text, p, (int) Math.max(unit * 6, cell ? r.width() * 3 : Math.max(r.width(), unit * 30)));
+        float tw = widest(l), th = l.getHeight();
+        float x, y;
+        if (cell) {
+            x = r.centerX() - tw / 2;
+            y = r.centerY() - th / 2f;
+        } else {
+            x = r.left;
+            y = r.top;
+            if (ink.share(new RectF(x, y, x + tw, y + th)) > 0.03f) {    // that spot has writing in it: find clear paper
+                RectF spot = ink.blank(tw, th, r.left, r.top, colL, colR, 0.3f);
+                if (spot != null) { x = spot.left; y = spot.top; }
+            }
+        }
         write(c, l, x, y);
+        ink.fill(new RectF(x, y, x + tw, y + th));
         if (circle) {
             float pad = unit * 0.8f;
-            handOval(c, new RectF(x - pad * 1.5f, y - pad, x + widest(l) + pad * 1.5f, y + l.getHeight() + pad), line);
+            handOval(c, new RectF(x - pad * 1.5f, y - pad, x + tw + pad * 1.5f, y + th + pad), line);
+        }
+    }
+
+    /** Where the student's writing is, on a coarse grid, so red notes go on clear paper and not over the answers. */
+    static final class Ink {
+        private static final int S = 6;            // cell size in pixels
+        private final int cw, ch, w, h;
+        private final int[] sum;                    // integral image of inked cells
+
+        Ink(Bitmap b) {
+            w = b.getWidth();
+            h = b.getHeight();
+            cw = (w + S - 1) / S;
+            ch = (h + S - 1) / S;
+            boolean[] on = new boolean[cw * ch];
+            int[] row = new int[w];
+            for (int y = 0; y < h; y += 2) {
+                b.getPixels(row, 0, w, 0, y, w, 1);
+                for (int x = 0; x < w; x += 2) {
+                    int p = row[x];
+                    int r = (p >> 16) & 255, g = (p >> 8) & 255, bl = p & 255;
+                    int lum = (r * 3 + g * 6 + bl) / 10;
+                    // pen ink: dark, or clearly blue; the printed ruled lines are pale and do not count
+                    if (lum < 120 || (bl > r + 60 && lum < 170)) on[(y / S) * cw + x / S] = true;
+                }
+            }
+            sum = new int[(cw + 1) * (ch + 1)];
+            for (int y = 0; y < ch; y++) {
+                int run = 0;
+                for (int x = 0; x < cw; x++) {
+                    run += on[y * cw + x] ? 1 : 0;
+                    sum[(y + 1) * (cw + 1) + x + 1] = sum[y * (cw + 1) + x + 1] + run;
+                }
+            }
+        }
+
+        private int count(int x0, int y0, int x1, int y1) {
+            x0 = Math.max(0, Math.min(cw, x0)); x1 = Math.max(0, Math.min(cw, x1));
+            y0 = Math.max(0, Math.min(ch, y0)); y1 = Math.max(0, Math.min(ch, y1));
+            if (x1 <= x0 || y1 <= y0) return 0;
+            int W = cw + 1;
+            return sum[y1 * W + x1] - sum[y0 * W + x1] - sum[y1 * W + x0] + sum[y0 * W + x0];
+        }
+
+        /** Share of the area (0..1) that has writing in it. */
+        float share(RectF r) {
+            int x0 = (int) (r.left / S), y0 = (int) (r.top / S), x1 = (int) Math.ceil(r.right / S), y1 = (int) Math.ceil(r.bottom / S);
+            int n = Math.max(1, (Math.min(cw, x1) - Math.max(0, x0)) * (Math.min(ch, y1) - Math.max(0, y0)));
+            if (x1 <= 0 || y1 <= 0 || x0 >= cw || y0 >= ch) return 1f;    // off the page
+            return count(x0, y0, x1, y1) / (float) n;
+        }
+
+        /** Marks an area as used (a red note was put there). */
+        void fill(RectF r) {
+            int x0 = Math.max(0, (int) (r.left / S)), y0 = Math.max(0, (int) (r.top / S));
+            int x1 = Math.min(cw, (int) Math.ceil(r.right / S)), y1 = Math.min(ch, (int) Math.ceil(r.bottom / S));
+            if (x1 <= x0 || y1 <= y0) return;
+            // rebuild the integral image rows below y0 with the area set (cheap at this grid size)
+            boolean[] on = new boolean[cw * ch];
+            for (int y = 0; y < ch; y++) for (int x = 0; x < cw; x++) on[y * cw + x] = count(x, y, x + 1, y + 1) > 0;
+            for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) on[y * cw + x] = true;
+            for (int y = 0; y < ch; y++) {
+                int run = 0;
+                for (int x = 0; x < cw; x++) {
+                    run += on[y * cw + x] ? 1 : 0;
+                    sum[(y + 1) * (cw + 1) + x + 1] = sum[y * (cw + 1) + x + 1] + run;
+                }
+            }
+        }
+
+        /** Bottom of the lowest writing in the column, in pixels. */
+        float lastInk(float left, float right) {
+            int x0 = (int) (left / S), x1 = (int) Math.ceil(right / S);
+            for (int y = ch - 1 - (int) (h * 0.05f / S); y > 0; y--) {
+                if (count(x0, y, x1, y + 1) > 2) return (y + 1) * S;
+            }
+            return h * 0.1f;
+        }
+
+        /**
+         * The clear space nearest to (nx, ny) that fits tw x th inside the column, searching at most maxDist (share of
+         * page height) away; null if there is none.
+         */
+        RectF blank(float tw, float th, float nx, float ny, float left, float right, float maxDist) {
+            float stepY = S * 2, stepX = S * 4;
+            RectF best = null;
+            double bestScore = Double.MAX_VALUE;
+            float pad = S;
+            for (float y = h * 0.04f; y + th < h * 0.96f; y += stepY) {
+                if (Math.abs(y - ny) > maxDist * h && Math.abs(y + th - ny) > maxDist * h) continue;
+                for (float x = left; x + tw <= right; x += stepX) {
+                    RectF r = new RectF(x - pad, y - pad, x + tw + pad, y + th + pad);
+                    if (share(r) > 0.004f) continue;
+                    double d = Math.hypot((x - nx) * 0.6, (y - ny) * (y < ny ? 1.6 : 1.0));   // prefer below
+                    if (d < bestScore) { bestScore = d; best = new RectF(x, y, x + tw, y + th); }
+                }
+            }
+            return best;
         }
     }
 

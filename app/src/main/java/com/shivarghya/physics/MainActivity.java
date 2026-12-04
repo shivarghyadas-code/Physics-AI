@@ -446,6 +446,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             js("App.toast(" + q("Finding the exact spots on each page…") + ")");
+            Markup.useFont(getAssets());
             Locate.refine(marks, pages, vision());
             String pdf = "m" + System.currentTimeMillis() + ".pdf";
             File out = new File(chats.imageDir(id), pdf);
