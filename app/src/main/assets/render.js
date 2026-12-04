@@ -22,11 +22,73 @@
     }
   }
 
+  // ---- diagrams: LaTeX in SVG text becomes plain symbols, labels get a white halo, the picture is framed to fit
+  const TEX = {
+    Delta: 'Δ', delta: 'δ', alpha: 'α', beta: 'β', gamma: 'γ', Gamma: 'Γ', lambda: 'λ', mu: 'μ', nu: 'ν', pi: 'π',
+    theta: 'θ', omega: 'ω', Omega: 'Ω', rho: 'ρ', sigma: 'σ', Sigma: 'Σ', epsilon: 'ε', varepsilon: 'ε', phi: 'φ',
+    Phi: 'Φ', psi: 'ψ', eta: 'η', tau: 'τ', chi: 'χ', kappa: 'κ', times: '×', cdot: '·', to: '→', rightarrow: '→',
+    leftarrow: '←', Rightarrow: '⇒', leftrightarrow: '↔', rightleftharpoons: '⇌', propto: '∝', infty: '∞', le: '≤',
+    leq: '≤', ge: '≥', geq: '≥', neq: '≠', ne: '≠', approx: '≈', pm: '±', circ: '°', degree: '°', partial: '∂',
+    nabla: '∇', int: '∫', sum: 'Σ', sqrt: '√', angle: '∠', perp: '⊥', parallel: '∥', hbar: 'ħ', ell: 'ℓ', AA: 'Å'
+  };
+  const DSUB = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉', '+': '₊', '-': '₋', '=': '₌', '(': '₍', ')': '₎',
+    a: 'ₐ', e: 'ₑ', o: 'ₒ', x: 'ₓ', h: 'ₕ', k: 'ₖ', l: 'ₗ', m: 'ₘ', n: 'ₙ', p: 'ₚ', s: 'ₛ', t: 'ₜ', i: 'ᵢ', r: 'ᵣ', u: 'ᵤ', v: 'ᵥ', j: 'ⱼ' };
+  const DSUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '+': '⁺', '-': '⁻', '−': '⁻', '=': '⁼', '(': '⁽', ')': '⁾', n: 'ⁿ', i: 'ⁱ', x: 'ˣ', o: '°' };
+  const script = (s, map) => [...s].map((c) => map[c] || c).join('');
+  function texToText(t) {
+    let s = t.replace(/\\(?:mathrm|text|textbf|mathbf|operatorname|ce|rm|bf|it|mathit)\s*\{([^{}]*)\}/g, '$1');
+    s = s.replace(/\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '($1)/($2)');
+    s = s.replace(/\\([A-Za-z]+)/g, (m, w) => TEX[w] != null ? TEX[w] : w);
+    s = s.replace(/_\{([^{}]*)\}/g, (m, x) => script(x, DSUB)).replace(/_([A-Za-z0-9+\-])/g, (m, x) => script(x, DSUB));
+    s = s.replace(/\^\{([^{}]*)\}/g, (m, x) => script(x, DSUP)).replace(/\^([A-Za-z0-9+\-−])/g, (m, x) => script(x, DSUP));
+    return s.replace(/[{}]/g, '').replace(/\\,|\;|\\!|~/g, ' ');
+  }
+  function svgText(s) {
+    // only inside <text>/<tspan> content: $…$, \( … \) and bare \commands
+    return s.replace(/(<(text|tspan)\b[^>]*>)([^<]*)/g, (m, open, tag, body) => {
+      let b = body.replace(/\$\$?([^$]{1,80})\$\$?/g, (x, t) => texToText(t)).replace(/\\\((.{1,80}?)\\\)/g, (x, t) => texToText(t));
+      if (/\\[A-Za-z]/.test(b)) b = texToText(b);
+      return open + b;
+    });
+  }
+  function haloSvg(s) {
+    // a white outline behind every label keeps it readable where it crosses a line or a shape
+    return s.replace(/<svg\b/, '<svg data-dgm="1"')
+      .replace(/<text\b(?![^>]*\sstroke=)/g, '<text paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"');
+  }
+  /** Frames each drawn diagram so nothing is cut off and no big empty band is left. */
+  function fitSvgs(root) {
+    (root || document).querySelectorAll('svg[data-dgm]:not([data-fit])').forEach((svg) => {
+      if (!svg.isConnected || !svg.getBoundingClientRect().width) return;
+      let bb;
+      try { bb = svg.getBBox(); } catch (e) { return; }
+      if (!bb || bb.width < 10 || bb.height < 10) return;
+      svg.setAttribute('data-fit', '1');
+      const vb = (svg.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
+      const pad = 8;
+      const nx = bb.x - pad, ny = bb.y - pad, nw = bb.width + 2 * pad, nh = bb.height + 2 * pad;
+      if (vb.length === 4 && vb.every((v) => !isNaN(v))) {
+        const out = nx < vb[0] - 1 || ny < vb[1] - 1 || nx + nw > vb[0] + vb[2] + 1 || ny + nh > vb[1] + vb[3] + 1;
+        const empty = nw * nh < vb[2] * vb[3] * 0.7;
+        if (!out && !empty) return;
+      }
+      svg.setAttribute('viewBox', [nx, ny, nw, nh].map((v) => Math.round(v * 10) / 10).join(' '));
+    });
+  }
+  let fitQueued = false;
+  try {
+    new MutationObserver(() => {
+      if (fitQueued) return;
+      fitQueued = true;
+      requestAnimationFrame(() => { fitQueued = false; fitSvgs(document); });
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  } catch (e) { /* no observer: diagrams keep their own frame */ }
+
   function cleanSvg(src) {
     let s = src.trim();
     const a = s.indexOf('<svg'), b = s.lastIndexOf('</svg>');
     if (a < 0 || b < a) return '';
-    s = s.slice(a, b + 6);
+    s = svgText(s.slice(a, b + 6));
     const safe = DOMPurify.sanitize(s, {
       USE_PROFILES: { svg: true, svgFilters: true },
       FORBID_TAGS: ['foreignObject', 'image', 'use', 'a', 'animate', 'set'],
@@ -34,7 +96,7 @@
     });
     if (!safe || safe.indexOf('<svg') < 0) return '';
     // make it scale with the screen
-    return safe.replace(/<svg([^>]*?)\swidth="[^"]*"/, '<svg$1').replace(/<svg([^>]*?)\sheight="[^"]*"/, '<svg$1');
+    return haloSvg(safe.replace(/<svg([^>]*?)\swidth="[^"]*"/, '<svg$1').replace(/<svg([^>]*?)\sheight="[^"]*"/, '<svg$1'));
   }
 
   /**

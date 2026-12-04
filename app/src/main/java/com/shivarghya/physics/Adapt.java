@@ -295,6 +295,13 @@ final class Adapt {
          .append("motion, a structure, a graph or a process, SHOW it with a ```svg diagram — people picture a diagram far more ")
          .append("clearly than they remember sentences.\n")
          .append("- When you teach something new, end with one short question to check they got it.\n")
+         .append("- DIAGRAM RULES for every ```svg: plain Unicode text only — never $…$, LaTeX or \\commands (write Δ, ₂, ², ⁻, →, ⇌, √); ")
+         .append("no emoji. Plan the layout on a grid first: every label sits in clear space at least 12 px from any shape it does not ")
+         .append("belong to — never on top of another shape or another label; a label inside a box must fit it (box width ≥ ")
+         .append("0.6 × font-size × characters + 16); use text-anchor=\"middle\" for centred labels; keep everything inside the ")
+         .append("viewBox with a 10 px margin and no large empty areas; highlight with a pale filled rounded rectangle, never ")
+         .append("hand-drawn circles or scribbles; one idea per diagram, at most 8 labels, sizes and arrows that are chemically and ")
+         .append("physically correct (e.g. a bigger atom drawn bigger, an arrow pointing the way the trend goes).\n")
          .append("- EXAM-SAFE: everything you teach must be right to the last digit, because board examiners mark strictly, ")
          .append("step by step. In every worked answer: the formula or law first, substitution with units, one step per line, ")
          .append("the final answer in bold with its unit and sensible significant figures; standard textbook definitions and ")
@@ -390,7 +397,8 @@ final class Adapt {
             + "4. End with a one-picture summary (a flow chart or concept map joining the steps) and one quick check question.\n"
             + "Drawing rules: viewBox about 0 0 360 240 (at most 360 high), text size 13–16, thick strokes, a white background "
             + "rectangle, a few clear colours (#1565c0 blue, #c62828 red, #2e7d32 green, #ef6c00 orange, #6a1b9a purple, black "
-            + "outlines), every important part labelled, nothing crowded. The usual limit of two diagrams does not apply here: "
+            + "outlines), every important part labelled, nothing crowded, and the DIAGRAM RULES above (no $ or LaTeX inside the "
+            + "SVG, no labels on top of shapes, everything inside the frame). The usual limit of two diagrams does not apply here: "
             + "up to 6 diagrams.]";
 
     /** For the Settings card: what the app has noticed. */

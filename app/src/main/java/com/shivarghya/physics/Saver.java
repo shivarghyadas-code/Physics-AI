@@ -35,7 +35,8 @@ final class Saver {
     /** Which AIs to try, in order. keyed = AIs with a key. */
     static List<String> order(List<String> keyed, int level, int boost, String mode, String keep) {
         List<String> o = new ArrayList<>();
-        boolean paidFirst = level == Router.HARD || boost > 0 || "check".equals(mode) || "paper".equals(mode);
+        boolean paidFirst = level == Router.HARD || boost > 0 || "check".equals(mode) || "paper".equals(mode)
+                || "visual".equals(mode);   // picture lessons: Claude draws far cleaner diagrams, and Haiku costs very little
         String[] pref = paidFirst ? new String[]{"claude", "openai", "gemini"} : new String[]{"gemini", "claude", "openai"};
         if (keep != null && keyed.contains(keep) && boost == 0) o.add(keep);
         for (String a : pref) if (keyed.contains(a) && !o.contains(a)) o.add(a);
