@@ -523,29 +523,40 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * Double-check: a second AI re-solves the question and checks the answer like a strict examiner (a small or free
-     * model). Only if it finds a real mistake does a stronger model write the answer again. Returns
-     * {text, model, ai, null, "ok:checker" | "fixed:checker" | "warn:checker"} or null when no check could be done.
+     * Exam-grade check at a small cost: a cheap or free AI writes the answer (or the paper); for exam-type work a strong
+     * examiner (Claude Sonnet / ChatGPT Sol) checks it. Checking costs little (mostly reading, a short verdict). Only if
+     * it finds real mistakes is the answer written again, by the cheap AI, with the examiner's exact corrections.
+     * Returns {text, model, ai, null, "ok:checker" | "fixed:checker" | "warn:checker"} or null when no check was done.
      */
     private String[] doubleCheck(String ai, int size, String sys, JSONArray conv, String[] r, Gemini.Call call,
                                  Gemini.Listener l, String chatId, int level, String qmode, int marks) throws Exception {
-        String who = checker(ai);
+        boolean paper = "paper".equals(qmode);
+        boolean exam = paper || level == Router.HARD || "board".equals(qmode) || "practice".equals(qmode);
+        String who;
+        int whoSize;
+        if (exam && size < 2 && store.paidAllowed() && (store.has("claude") || store.has("openai"))) {
+            who = store.has("claude") ? "claude" : "openai";       // the strong examiner
+            whoSize = 2;
+        } else {
+            who = checker(ai);
+            whoSize = 1;
+            if (who != null && !"gemini".equals(who) && !store.paidAllowed()) return null;
+        }
         if (who == null || call.cancelled) return null;
-        if (!"gemini".equals(who) && !store.paidAllowed()) return null;
         String pt = store.tier.get(), pe = store.effort.get();
         Integer pc = store.cap.get();
         try {
-            js("App.toast(" + q("🔎 Double-checking the answer…") + ")");
+            js("App.toast(" + q(paper ? "🔎 An examiner is checking every question of the paper…" : "🔎 Double-checking the answer…") + ")");
             JSONObject v;
             try {
-                store.tier.set("t1");
-                store.cap.set(2500);
-                store.effort.set("medium");
+                store.tier.set("t" + whoSize);
+                store.cap.set(paper ? 5000 : 2500);
+                store.effort.set(whoSize >= 2 ? "medium" : "low");
                 String pp = store.purpose.get();
-                store.purpose.set("double-check");
+                store.purpose.set(paper ? "paper check (examiner)" : whoSize >= 2 ? "exam check (examiner)" : "double-check");
                 String[] vr;
                 try {
-                    vr = ask(who, Verify.SYSTEM, Verify.conversation(conv, r[0]), call, s -> { }, chatId);
+                    vr = ask(who, paper ? Verify.PAPER_SYSTEM : Verify.SYSTEM, Verify.conversation(conv, r[0]), call, s -> { }, chatId);
                 } finally {
                     store.purpose.set(pp);
                 }
@@ -557,25 +568,35 @@ public final class MainActivity extends Activity {
             }
             if (v == null) return null;
             if (!Verify.major(v)) return new String[]{r[0], r[1], r[2], null, "ok:" + who};
-            // a real mistake: a stronger model writes it again, told what was found
-            String redo = !store.paidAllowed() ? "gemini"
-                    : store.has("claude") ? "claude" : store.has("openai") ? "openai" : ai;
-            if (!store.has(redo)) redo = ai;
-            int big = Math.min(3, Math.max(2, size + 1));
-            store.tier.set("t" + big);
+            // real mistakes: write it again with the exact corrections. After a strong examiner the cheap AI that wrote it
+            // can apply them (little cost); after a weak checker a strong model writes it (if today's limit allows).
+            String redo;
+            int redoSize;
+            if (whoSize >= 2) {
+                redo = ai;
+                redoSize = Math.max(1, size);
+            } else if (store.paidAllowed() && (store.has("claude") || store.has("openai"))) {
+                redo = store.has("claude") ? "claude" : "openai";
+                redoSize = 2;
+            } else {
+                redo = ai;
+                redoSize = Math.max(1, size);
+            }
+            if (!"gemini".equals(redo) && !store.paidAllowed()) redo = store.has("gemini") ? "gemini" : ai;
+            store.tier.set("t" + redoSize);
             store.cap.set(Math.max(6000, Saver.cap(qmode, level, marks)));
-            store.effort.set(Saver.effort(big));
-            js("App.toast(" + q("✏️ A mistake was found — writing the answer again carefully…") + ")");
+            store.effort.set(Saver.effort(redoSize));
+            js("App.toast(" + q(paper ? "✏️ Fixing the questions the examiner found wrong…" : "✏️ A mistake was found — writing the answer again carefully…") + ")");
             try {
-                store.purpose.set("rewrite after check");
+                store.purpose.set(paper ? "paper rewrite with fixes" : "rewrite after check");
                 String[] r2 = ask(redo, sys + Verify.redoNote(v), conv, call, l, chatId);
                 return new String[]{r2[0], r2[1], r2[2], null, "fixed:" + who};
             } catch (Gemini.Cancelled e) {
                 throw e;
             } catch (Exception e) {
-                StringBuilder w = new StringBuilder(r[0]).append("\n\n> ⚠️ **Double-check:** another AI thinks this may contain a mistake:");
+                StringBuilder w = new StringBuilder(r[0]).append("\n\n> ⚠️ **Check:** the examiner found possible mistakes:");
                 JSONArray is = v.optJSONArray("issues");
-                for (int i = 0; is != null && i < Math.min(5, is.length()); i++) w.append("\n> - ").append(is.optString(i));
+                for (int i = 0; is != null && i < Math.min(8, is.length()); i++) w.append("\n> - ").append(is.optString(i));
                 l.onText(w.toString());
                 return new String[]{w.toString(), r[1], r[2], null, "warn:" + who};
             }

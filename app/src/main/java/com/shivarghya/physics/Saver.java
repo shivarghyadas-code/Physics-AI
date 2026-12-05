@@ -39,7 +39,7 @@ final class Saver {
      */
     static List<String> order(List<String> keyed, int level, int boost, String mode, String keep) {
         List<String> o = new ArrayList<>();
-        boolean paidFirst = boost > 0 || "visual".equals(mode);
+        boolean paidFirst = boost > 0 || "visual".equals(mode) || "check".equals(mode);
         String[] pref = paidFirst ? new String[]{"claude", "openai", "gemini"} : new String[]{"gemini", "claude", "openai"};
         if (keep != null && keyed.contains(keep) && boost == 0) o.add(keep);
         for (String a : pref) if (keyed.contains(a) && !o.contains(a)) o.add(a);
@@ -54,13 +54,15 @@ final class Saver {
     static int size(int level, int boost, boolean picked, String mode) {
         int t = level == Router.EASY ? 0 : 1;
         if (picked && level == Router.HARD) t = 2;
+        if ("check".equals(mode)) t = 2;           // marking a script: Claude Sonnet reads handwriting and marks best
         return Math.min(2, t + Math.max(0, boost));
     }
 
     /** Room for the answer, in tokens. */
     static int cap(String mode, int level, int marks) {
         switch (mode == null ? "" : mode) {
-            case "check": case "paper": return 16000;
+            case "check": return 10000;
+            case "paper": return 16000;
             case "teach": case "visual": case "trick": case "formula": case "practice": return 9000;
             case "board": return Math.min(8000, 2500 + Math.max(1, marks) * 600);
             default:

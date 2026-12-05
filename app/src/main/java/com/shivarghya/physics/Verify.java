@@ -27,6 +27,18 @@ final class Verify {
             + "missing part or step the scheme needs). minor = presentation only. none = correct and complete. Do not call "
             + "a correct answer wrong because it is written differently from yours; check the numbers before you decide.";
 
+    static final String PAPER_SYSTEM = "You are the chief paper-setter of the board / exam named in the request, checking a "
+            + "question paper and its answer key before students practise with it. Check: 1) the pattern exactly as asked — "
+            + "number of questions in every section, marks of each, total, time, choices, chapters asked for (no question "
+            + "from other chapters); 2) EVERY question: correct science and maths, solvable with the data given, unambiguous, "
+            + "at the right level, exactly one correct option where one is required, options not giving the answer away, "
+            + "numerical answers that work out; 3) the answer key: solve each question yourself and compare.\n"
+            + "Reply with JSON only:\n"
+            + "{\"severity\":\"none|minor|major\",\"issues\":[\"Q<number>: what is wrong → the exact corrected question, "
+            + "options or key\"],\"final\":\"\"}\n"
+            + "major = any wrong question, option, key, count, mark or chapter. Give the full correction for each, so it can "
+            + "be applied without guessing.";
+
     /** Builds the checker's conversation: the student's conversation, the answer, then the request. */
     static JSONArray conversation(JSONArray conv, String answer) throws JSONException {
         JSONArray v = new JSONArray(conv.toString());
@@ -59,13 +71,13 @@ final class Verify {
         String fin = v.optString("final").trim();
         if (!fin.isEmpty()) s.append("The examiner's own final answer: ").append(fin).append('\n');
         s.append("Check each point yourself (the examiner can also be wrong), then write the complete, fully correct "
-                + "answer from the start, exam-ready. Do not mention the draft or the examiner.]");
+                + "answer from the start, exam-ready, applying every correction. Do not mention the draft or the examiner.]");
         return s.toString();
     }
 
     /** Modes where the answer is something the student will write in an exam or learn as fact. */
     static boolean worth(String mode, String text) {
         if (text == null || text.length() < 120) return false;
-        return !"check".equals(mode) && !"paper".equals(mode);
+        return !"check".equals(mode);
     }
 }
