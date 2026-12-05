@@ -411,3 +411,12 @@ html.dark .bk-card { background: #171a33; color: #9fa8ff; border-color: #7c86ff;
 .v-hint { margin: 8px 0 0; }
 .use-log li { margin: 3px 0; font-size: .92em; }
 .chap.mock { background: var(--brand); color: var(--brand-ink); font-weight: 600; }
+
+/* Doubt solver: the board-ready answer in its own box; 🧠 lines are notes for the student, not for the exam */
+.board-box { border: 1.5px solid var(--brand); border-radius: 12px; padding: 4px 12px 8px; margin: 12px 0;
+  background: var(--brand-soft); }
+.board-box > h3:first-child { margin-top: 8px; }
+.board-tip { font-size: .72em; color: var(--muted); margin: -4px 0 6px; }
+.md .why { color: var(--muted); font-size: .9em; font-style: italic; }
+.msg.ai .acts button.other { color: var(--brand); border-color: var(--brand); font-weight: 600; }
+#modes { justify-content: flex-start; }
