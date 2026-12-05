@@ -628,7 +628,7 @@ public final class MainActivity extends Activity {
      * Claude Haiku. Diagrams are kept aside and put back unchanged. Returns {text, model, ai, editor} or null.
      */
     private String[] edit(String writer, String question, String draft, JSONObject v, boolean corrections, Gemini.Call call,
-                          Gemini.Listener l, String chatId) {
+                          Gemini.Listener l, String chatId) throws Gemini.Cancelled {
         String ed = store.has("openai") && store.paidAllowed() ? "openai"
                 : store.has("gemini") ? "gemini" : store.has("claude") && store.paidAllowed() ? "claude" : null;
         if (ed == null || call.cancelled) return null;
