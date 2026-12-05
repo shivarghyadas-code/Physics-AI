@@ -68,8 +68,8 @@
     return S.keys[S.settings.ai] ? S.settings.ai : have[0];
   }
   const MODEL = {
-    claude: { easy: 'Haiku', medium: 'Haiku', hard: 'Sonnet' },
-    openai: { easy: 'Luna', medium: 'Terra', hard: 'Sol' },
+    claude: { easy: 'Haiku', medium: 'Sonnet', hard: 'Opus' },
+    openai: { easy: 'Luna', medium: 'Sol', hard: 'Astra' },
     gemini: { easy: '', medium: '', hard: '' }
   };
   function aiLong(ai, lv) { return ai ? (NAMES[ai] + (MODEL[ai][lv] ? ' ' + MODEL[ai][lv] : '')) : 'no key yet'; }

@@ -17,9 +17,9 @@ then shows the answer written the way the WBCHSE board wants it, so no mark is c
 ## Three AIs, used only when needed
 Add any of the keys in ⚙ Settings: Claude (console.anthropic.com), ChatGPT (platform.openai.com), Gemini (free,
 aistudio.google.com). In **Auto** the app judges how hard each question is and gives it to one AI with a model just
-strong enough: easy doubts → free Gemini, normal problems → Claude Haiku, hard problems and photo questions → Claude
-Sonnet (all changeable). For medium and hard questions a second AI (free Gemini first) checks the answer like a strict
-WBCHSE examiner; only if it finds a real mistake is the answer written again by a stronger model. If one AI fails, the
+strong enough: easy doubts → free Gemini (or Claude Haiku), normal problems → Claude Sonnet (ChatGPT Sol), hard problems and
+photo questions → the strongest models, Claude Opus (ChatGPT Astra) (all changeable). For medium and hard questions a second AI (free Gemini first) checks the answer like a strict
+WBCHSE examiner; only if it finds a real mistake is the answer written again by the strongest model. If one AI fails, the
 next one answers. A daily limit protects your paid credit.
 
 There is nothing else in the app: no question papers, no answer-script checking, no PDF uploads.

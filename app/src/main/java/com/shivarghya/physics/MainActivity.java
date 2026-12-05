@@ -345,7 +345,7 @@ public final class MainActivity extends Activity {
         route(id, "🔎 " + aiName(who) + " is checking the answer against the board rules…");
         JSONObject v;
         try {
-            store.tier.set("t1");
+            store.tier.set("t2");                // a paid checker uses Sonnet / Sol (Gemini is free)
             store.cap.set(2500);
             store.effort.set("low");
             store.purpose.set("check");
@@ -358,7 +358,7 @@ public final class MainActivity extends Activity {
         if (v == null) return null;
         if (!Verify.major(v)) return new String[]{r[0], r[1], r[2], "ok:" + who};
         String redo = ai;
-        int redoSize = Math.max(2, size);
+        int redoSize = 3;                     // a real mistake: the strongest model writes it again
         if (("gemini".equals(ai) || size < 2) && store.paidAllowed()) {
             if (store.has("claude")) redo = "claude"; else if (store.has("openai")) redo = "openai";
         }
@@ -385,8 +385,8 @@ public final class MainActivity extends Activity {
 
     /**
      * Answers the newest message. boost = how many times "Try again" was tapped: each time a stronger model.
-     * Easy → small model (free Gemini by default); medium → Claude Haiku / ChatGPT Terra; hard → Claude Sonnet /
-     * ChatGPT Sol, and its answer is checked by a second AI. Each AI that fails hands over to the next.
+     * Easy → small model (free Gemini by default); medium → Claude Sonnet / ChatGPT Sol; hard → the strongest: Claude Opus /
+     * ChatGPT Astra, and its answer is checked by a second AI. Each AI that fails hands over to the next.
      */
     private void answer(JSONObject chat) {
         final String id = chat.optString("id");
@@ -395,7 +395,7 @@ public final class MainActivity extends Activity {
         final JSONObject u = lastUser(chat);
         final int level = levelOf(chat);
         final int boost = u.optInt("boost");
-        final int size = Math.min(3, (level == Router.EASY ? 0 : level == Router.MEDIUM ? 1 : 2) + boost);
+        final int size = Math.min(3, (level == Router.EASY ? 0 : level == Router.MEDIUM ? 2 : 3) + boost);
         final boolean verify = "on".equals(store.get("verify")) && level != Router.EASY;
         List<String> order0 = store.order(level);
         if (boost > 0) {   // Try again: a paid AI first, if there is one
