@@ -37,7 +37,11 @@
     if (!(x > 0)) return '$0';
     return x < 0.01 ? '$' + x.toFixed(4) : x < 1 ? '$' + x.toFixed(3) : '$' + x.toFixed(2);
   }
-  function draw(md, partial) { return R.render(md, partial); }
+  function draw(md, partial) {
+    // a diagram described by the solver and not drawn yet
+    const t = String(md || '').replace(/```\s*draw\s*\n[\s\S]*?(```|$)/g, '\n\n<p class="drawing">✏️ The diagram is being drawn…</p>\n\n');
+    return R.render(t, partial);
+  }
   function fit(el) { if (R.fit) R.fit(el); }
 
   /** Board answer in a box; the 🧠 "why" lines shown as notes that are not to be written in the exam. */
@@ -220,7 +224,8 @@
       const card = wrap.querySelector('.card');
       if (m.error) card.innerHTML = head(m) + '<p>⚠️ ' + esc(m.text) + '</p>';
       else {
-        card.innerHTML = head(m) + (m.note ? '<p class="ai-note">' + esc(m.note) + '</p>' : '') + draw(m.text, false);
+        card.innerHTML = head(m) + (m.steps && m.steps.length ? '<p class="ai-note">🤝 ' + esc(m.steps.join(' · ')) + '</p>' : '')
+          + (m.note ? '<p class="ai-note">' + esc(m.note) + '</p>' : '') + draw(m.text, false);
         decorate(card);
       }
       addActs(wrap, m, index);
@@ -279,7 +284,7 @@
     if (!S.liveEl || !S.liveText) return;
     const card = S.liveEl.querySelector('.card');
     const note = S.liveEl.querySelector('.thinking-note');
-    const keep = note && /checking|writing it again/.test(note.textContent) ? '<span class="thinking-note">' + esc(note.textContent) + '</span>' : '';
+    const keep = note && /checking|writing it again|drawing|reading/.test(note.textContent) ? '<span class="thinking-note">' + esc(note.textContent) + '</span>' : '';
     card.innerHTML = draw(S.liveText, true) + '<div class="typing"><i></i><i></i><i></i></div>' + keep;
     decorate(card);
     fit(S.liveEl);

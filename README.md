@@ -22,6 +22,11 @@ photo questions → the strongest models, Claude Opus (ChatGPT Astra) (all chang
 WBCHSE examiner; only if it finds a real mistake is the answer written again by the strongest model. If one AI fails, the
 next one answers. A daily limit protects your paid credit.
 
+**The AIs share the work to save credit.** When Claude or ChatGPT answers, free Gemini first reads the photo and
+writes it out as text (the paid model never pays to look at the picture), the paid model only describes each diagram
+in a few words (a ```draw block) and the cheapest AI — free Gemini, else Claude Haiku — draws it as SVG, and free
+Gemini checks the answer. Diagrams are many output tokens, the most expensive kind on Opus, so this is the big saving.
+
 There is nothing else in the app: no question papers, no answer-script checking, no PDF uploads.
 
 ## Private

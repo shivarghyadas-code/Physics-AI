@@ -206,7 +206,11 @@ public final class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ the conversation sent to the AI
 
-    private JSONArray contents(JSONObject chat) throws JSONException, IOException {
+    /**
+     * The conversation for one AI. useRead: a photo that free Gemini has already read out is sent as that text, not as
+     * a picture, so a paid model does not pay to look at it again.
+     */
+    private JSONArray contents(JSONObject chat, boolean useRead) throws JSONException, IOException {
         JSONArray ms = chat.getJSONArray("messages");
         String id = chat.getString("id");
         int start = Math.max(0, ms.length() - MAX_TURNS);
@@ -231,6 +235,11 @@ public final class MainActivity extends Activity {
             }
             if (role.equals("user")) {
                 List<String> imgs = Chats.imgs(m);
+                String read = useRead ? m.optString("read") : "";
+                if (!read.isEmpty()) {
+                    parts.put(new JSONObject().put("text", "[My photo of the question, read out exactly by another AI:]\n" + read));
+                    imgs = new ArrayList<>();
+                }
                 for (String name : imgs) {
                     if (!sendPhoto[i]) { parts.put(new JSONObject().put("text", "[The student sent a photo here earlier.]")); break; }
                     File f = chats.image(id, name);
@@ -329,6 +338,109 @@ public final class MainActivity extends Activity {
             if (!a.equals(ai) && store.has(a) && ("gemini".equals(a) || store.paidAllowed())) return a;
         }
         return null;
+    }
+
+    // ------------------------------------------------------------------ the AIs share the work, each doing what it does cheapest
+
+    private static final String READER = "You read a photo of a student's question for a teacher who cannot see it. Write the "
+            + "question out EXACTLY: every word, number, unit, symbol, option (a), (b)…, sub-part and given data, with maths in "
+            + "LaTeX ($...$) and chemical formulas as text. If there is a figure, diagram, circuit, graph or table, describe it "
+            + "completely in words (every label, value, position, angle, connection and arrow) so the question can be solved "
+            + "without seeing it. If there is handwritten working by the student, copy that too, marked [student's working]. "
+            + "Do NOT solve anything. If the photo cannot be read, reply only: UNREADABLE";
+
+    /** Paid AIs that should not do the cheap jobs themselves. */
+    private static boolean paid(String ai) { return "claude".equals(ai) || "openai".equals(ai); }
+
+    /** The cheapest AI for a side job (reading a photo, drawing a diagram): free Gemini, else the smallest paid model. */
+    private List<String> cheapest() {
+        List<String> o = new ArrayList<>();
+        if (store.has("gemini")) o.add("gemini");
+        if (store.paidAllowed()) for (String a : new String[]{"claude", "openai"}) if (store.has(a)) o.add(a);
+        return o;
+    }
+
+    /**
+     * Job 1: free Gemini reads the newest photo and writes it out as text, once. A paid solver then reads that text
+     * instead of paying for the picture (and every later message in the chat reuses it).
+     */
+    private void readPhoto(JSONObject chat, Gemini.Call call, String id, List<String> steps) throws Gemini.Cancelled {
+        JSONObject u = lastUser(chat);
+        if (Chats.imgs(u).isEmpty() || !u.optString("read").isEmpty() || !store.has("gemini")) return;
+        route(id, "📷 Gemini is reading the photo (free)…");
+        try {
+            JSONArray parts = new JSONArray();
+            for (String name : Chats.imgs(u)) {
+                File f = chats.image(id, name);
+                if (f != null) parts.put(new JSONObject().put("inlineData", new JSONObject().put("mimeType", "image/jpeg")
+                        .put("data", Base64.encodeToString(Chats.readAll(f), Base64.NO_WRAP))));
+            }
+            if (parts.length() == 0) return;
+            parts.put(new JSONObject().put("text", "Read out the question in this photo."));
+            JSONArray conv = new JSONArray().put(new JSONObject().put("role", "user").put("parts", parts));
+            store.purpose.set("read photo");
+            String t = ask("gemini", READER, conv, call, s -> { })[0].trim();
+            if (t.length() > 15 && !t.contains("UNREADABLE")) {
+                u.put("read", t);
+                chats.save(chat);
+                steps.add("Gemini read the photo");
+            }
+        } catch (Gemini.Cancelled e) {
+            throw e;
+        } catch (Exception ignored) {
+            // the solver looks at the photo itself
+        } finally {
+            store.purpose.remove();
+        }
+    }
+
+    private static final java.util.regex.Pattern DRAW = java.util.regex.Pattern.compile("```\\s*draw\\s*\\n([\\s\\S]*?)```");
+
+    /**
+     * Job 2: the solver only describes each diagram (a few words); the cheapest AI draws it as SVG. A diagram is many
+     * output tokens, the most expensive kind on Opus or Astra, so this is where most of the saving is.
+     */
+    private String drawDiagrams(String text, String question, Gemini.Call call, Gemini.Listener l, String id,
+                                List<String> steps) throws Gemini.Cancelled {
+        java.util.regex.Matcher m = DRAW.matcher(text);
+        if (!m.find()) return text;
+        m.reset();
+        List<String> artists = cheapest();
+        StringBuilder out = new StringBuilder();
+        int last = 0, drawn = 0;
+        String who = null;
+        String current = text;
+        while (m.find()) {
+            String desc = m.group(1).trim();
+            String svg = null;
+            for (String a : artists) {
+                route(id, "✏️ " + aiName(a) + " is drawing the diagram" + ("gemini".equals(a) ? " (free)…" : "…"));
+                try {
+                    store.tier.set("t0");
+                    store.cap.set(4000);
+                    store.effort.set("low");
+                    store.purpose.set("draw diagram");
+                    JSONArray conv = new JSONArray().put(new JSONObject().put("role", "user").put("parts", new JSONArray()
+                            .put(new JSONObject().put("text", "The question: " + question + "\n\nDraw this diagram:\n" + desc))));
+                    String r = ask(a, Teacher.artist(SUBJECT), conv, call, s -> { })[0];
+                    int x = r.indexOf("<svg"), y = r.lastIndexOf("</svg>");
+                    if (x >= 0 && y > x) { svg = r.substring(x, y + 6); who = a; break; }
+                } catch (Gemini.Cancelled e) {
+                    throw e;
+                } catch (Exception ignored) {
+                    // the next AI tries
+                }
+            }
+            out.append(text, last, m.start());
+            if (svg != null) { out.append("```svg\n").append(svg).append("\n```"); drawn++; }
+            else out.append("> 🖼️ **Diagram to draw:** ").append(desc.replace("\n", " "));
+            last = m.end();
+            current = out + text.substring(last);
+            l.onText(current);
+        }
+        out.append(text.substring(last));
+        if (drawn > 0) steps.add(aiName(who) + " drew " + (drawn == 1 ? "the diagram" : drawn + " diagrams"));
+        return out.toString();
     }
 
     private void route(String id, String text) { js("App.onRoute(" + q(id) + "," + q(text) + ")"); }
@@ -436,8 +548,10 @@ public final class MainActivity extends Activity {
             JSONObject reply = new JSONObject();
             StringBuilder notes = new StringBuilder();
             try {
-                JSONArray conv = contents(chat);
-                String sys = Teacher.system(SUBJECT, store.get("lang"));
+                final List<String> steps = new ArrayList<>();
+                if (!order.isEmpty() && paid(order.get(0))) readPhoto(chat, call, id, steps);
+                String question = lastUser(chat).optString("text");
+                if (!lastUser(chat).optString("read").isEmpty()) question += "\n" + lastUser(chat).optString("read");
                 Gemini.Listener l = soFar -> {
                     partial[0] = soFar;
                     long now = System.currentTimeMillis();
@@ -448,6 +562,11 @@ public final class MainActivity extends Activity {
                 };
                 for (int i = 0; i < order.size(); i++) {
                     String ai = order.get(i);
+                    // a paid solver: reads Gemini's text of the photo, and leaves the diagrams to the cheapest AI
+                    final boolean share = paid(ai) && !cheapest().isEmpty();
+                    JSONArray conv = contents(chat, paid(ai));
+                    String sys = Teacher.system(SUBJECT, store.get("lang"), share);
+                    if (i > 0 || !steps.isEmpty()) route(id, aiName(ai) + " is solving it…");
                     try {
                         String[] r;
                         String checked = "";
@@ -470,6 +589,10 @@ public final class MainActivity extends Activity {
                                     checked = dc[3];
                                 }
                             }
+                            if (share) {
+                                String drawn = drawDiagrams(r[0], question, call, l, id, steps);
+                                r = new String[]{drawn, r[1], r[2]};
+                            }
                         } finally {
                             double[] sp = store.spent.get();
                             cost = sp == null ? 0 : sp[0];
@@ -484,6 +607,7 @@ public final class MainActivity extends Activity {
                         if (cost > 0) reply.put("cost", Math.round(cost * 1e5) / 1e5);
                         if (!checked.isEmpty()) reply.put("checked", checked);
                         if (notes.length() > 0) reply.put("note", notes.toString());
+                        if (!steps.isEmpty()) reply.put("steps", new JSONArray(steps));
                         break;
                     } catch (Gemini.Cancelled e) {
                         throw e;

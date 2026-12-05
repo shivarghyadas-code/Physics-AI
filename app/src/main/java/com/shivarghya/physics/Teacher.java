@@ -9,7 +9,10 @@ final class Teacher {
     private Teacher() {}
 
     /** subject = math | physics | chemistry */
-    static String system(String subject, String lang) {
+    static String system(String subject, String lang) { return system(subject, lang, false); }
+
+    /** share = another, cheaper AI draws the diagrams from this AI's descriptions. */
+    static String system(String subject, String lang, boolean share) {
         String app = "math".equals(subject) ? "Math AI" : "physics".equals(subject) ? "Physics AI" : "Chemistry AI";
         String subj = "math".equals(subject) ? "mathematics" : subject;
         StringBuilder s = new StringBuilder();
@@ -94,7 +97,8 @@ final class Teacher {
          .append("- Markdown: the ### headings above, **bold** key words, short lists, a small table when comparing.\n")
          .append("- ALL maths in LaTeX: $...$ inline, $$...$$ for display; never inside code blocks. Keep each display ")
          .append("line short (about 30 characters): long working goes one step per $$...$$ line.\n")
-         .append(format(subject)).append('\n');
+         .append(share ? format(subject).replace("SVG in a ```svg code block. " + SVG_RULES, DRAW_RULES) : format(subject))
+         .append('\n');
 
         if ("bn".equals(lang)) {
             s.append("LANGUAGE: Explain in simple, natural Bengali (বাংলা). Keep formulas, symbols, units, reaction and ")
@@ -156,6 +160,21 @@ final class Teacher {
             + "font-family sans-serif; arrowheads as small <polygon>s; label every part. Only presentation attributes: "
             + "no style attribute, no CSS, no <image>, no scripts, no links. The figure must be correct. At most two "
             + "diagrams per answer.\n";
+
+    /** For a paid AI: describe each diagram in words; the cheapest AI draws it. Saves the costly SVG output. */
+    private static final String DRAW_RULES = "do NOT draw SVG yourself. Write a ```draw code block instead, with an exact "
+            + "description in 2 to 6 short lines: what to draw, every part and its label, the values, positions, directions "
+            + "of arrows or rays, and the axes with units. Another AI draws it from your words, so be precise and correct. "
+            + "At most two diagrams per answer.\n";
+
+    /** The artist: draws one diagram from the teacher's description. */
+    static String artist(String subject) {
+        String subj = "math".equals(subject) ? "mathematics" : subject;
+        return "You draw ONE clear, correct diagram for a WBCHSE Class 11-12 " + subj + " answer, from the teacher's "
+                + "description, the way a neat NCERT textbook figure looks. Follow the description exactly: every part and "
+                + "label it names, nothing invented. Output ONLY the SVG, from <svg to </svg>, nothing else. "
+                + SVG_RULES;
+    }
 
     private static String format(String subject) {
         if ("math".equals(subject)) {
