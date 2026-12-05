@@ -782,7 +782,12 @@
       : '<p class="small">Nothing spent yet this month.</p>';
   }
   function checkTag(m) {
-    const c = m.checked || '';
+    const parts = (m.checked || '').split('|');
+    const c = parts[0];
+    const ed = parts[1] && parts[1].startsWith('edited:') ? ' · final form by ' + (NAMES[parts[1].slice(7)] || 'another AI') : '';
+    return checkWord(c) + (checkWord(c) ? ed : '');
+  }
+  function checkWord(c) {
     const who = NAMES[c.split(':')[1]] || 'another AI';
     if (c.startsWith('ok:')) return ' · ✔ checked by ' + who;
     if (c.startsWith('fixed:')) return ' · ✔ corrected after ' + who + "'s check";

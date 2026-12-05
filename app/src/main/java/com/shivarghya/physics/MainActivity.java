@@ -567,7 +567,22 @@ public final class MainActivity extends Activity {
                 return null;
             }
             if (v == null) return null;
-            if (!Verify.major(v)) return new String[]{r[0], r[1], r[2], null, "ok:" + who};
+            boolean wrong = Verify.major(v);
+            // three AIs together: the writer's draft, the examiner's verdict, and the editor's final exam-ready form
+            if (whoSize >= 2 && (wrong || (!paper && Verify.hasStyle(v)))) {
+                String question = "";
+                for (int i = conv.length() - 1; i >= 0; i--) {
+                    JSONObject m = conv.optJSONObject(i);
+                    if (m != null && "user".equals(m.optString("role"))) {
+                        JSONArray ps = m.optJSONArray("parts");
+                        for (int k = 0; ps != null && k < ps.length(); k++) question += ps.optJSONObject(k).optString("text", "");
+                        break;
+                    }
+                }
+                String[] ed = edit(ai, question, r[0], v, wrong, call, l, chatId);
+                if (ed != null) return new String[]{ed[0], ed[1], ed[2], null, (wrong ? "fixed:" : "ok:") + who + "|edited:" + ed[3]};
+            }
+            if (!wrong) return new String[]{r[0], r[1], r[2], null, "ok:" + who};
             // real mistakes: write it again with the exact corrections. After a strong examiner the cheap AI that wrote it
             // can apply them (little cost); after a weak checker a strong model writes it (if today's limit allows).
             String redo;
@@ -604,6 +619,44 @@ public final class MainActivity extends Activity {
             if (pt == null) store.tier.remove(); else store.tier.set(pt);
             if (pc == null) store.cap.remove(); else store.cap.set(pc);
             if (pe == null) store.effort.remove(); else store.effort.set(pe);
+        }
+    }
+
+    /**
+     * The third AI, the editor: applies the examiner's corrections and presentation fixes to the draft and writes the
+     * exam-ready answer. ChatGPT's smallest model (Luna, very cheap) when there is a ChatGPT key, else free Gemini, else
+     * Claude Haiku. Diagrams are kept aside and put back unchanged. Returns {text, model, ai, editor} or null.
+     */
+    private String[] edit(String writer, String question, String draft, JSONObject v, boolean corrections, Gemini.Call call,
+                          Gemini.Listener l, String chatId) {
+        String ed = store.has("openai") && store.paidAllowed() ? "openai"
+                : store.has("gemini") ? "gemini" : store.has("claude") && store.paidAllowed() ? "claude" : null;
+        if (ed == null || call.cancelled) return null;
+        List<String> figs = new ArrayList<>();
+        String safe = Verify.protect(draft, figs);
+        String pp = store.purpose.get();
+        try {
+            JSONArray conv = new JSONArray().put(new JSONObject().put("role", "user").put("parts",
+                    new JSONArray().put(new JSONObject().put("text", Verify.editorRequest(question, safe, v, corrections)))));
+            store.tier.set("t0");
+            store.cap.set(Math.min(16000, Math.max(3000, safe.length() / 2)));
+            store.effort.set("low");
+            store.purpose.set("editor (final form)");
+            js("App.toast(" + q("✍️ Putting the answer in its final exam form…") + ")");
+            String[] r = ask(ed, Verify.EDITOR, conv, call, s -> l.onText(Verify.restore(s, figs)), chatId);
+            String out = r[0].trim();
+            if (!Verify.complete(out, figs.size()) || out.length() < safe.length() * 0.5) {
+                l.onText(draft);                         // the edit lost something: keep the checked draft
+                return null;
+            }
+            return new String[]{Verify.restore(out, figs), r[1], r[2], ed};
+        } catch (Gemini.Cancelled e) {
+            throw e;
+        } catch (Exception e) {
+            l.onText(draft);
+            return null;
+        } finally {
+            store.purpose.set(pp);
         }
     }
 

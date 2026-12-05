@@ -22,7 +22,10 @@ final class Verify {
             + "asked; 3) decide.\n"
             + "Reply with JSON only, no other text:\n"
             + "{\"severity\":\"none|minor|major\",\"issues\":[\"short, exact description of each problem and the correct "
-            + "version\"],\"final\":\"your own final answer(s), short\"}\n"
+            + "version\"],\"final\":\"your own final answer(s), short\",\"style\":[\"up to 5 concrete presentation fixes "
+            + "that would earn more marks from a strict examiner, e.g. write the formula before substituting; units in every "
+            + "step; final answer in bold with unit; balanced equation first; a labelled diagram; a comparison table — empty "
+            + "if the presentation is already exam-ready\"]}\n"
             + "major = anything that would lose marks or teach something wrong (wrong value, unit, fact, formula, equation, "
             + "missing part or step the scheme needs). minor = presentation only. none = correct and complete. Do not call "
             + "a correct answer wrong because it is written differently from yours; check the numbers before you decide.";
@@ -38,6 +41,69 @@ final class Verify {
             + "options or key\"],\"final\":\"\"}\n"
             + "major = any wrong question, option, key, count, mark or chapter. Give the full correction for each, so it can "
             + "be applied without guessing.";
+
+    /** The editor (the third AI): applies the examiner's corrections and gives the answer its exam-ready form. */
+    static final String EDITOR = "You are the editor of a student's exam-preparation app. You get a question, a draft answer, "
+            + "an examiner's corrections and presentation fixes. Write the FINAL answer:\n"
+            + "- apply EVERY correction exactly as the examiner gives it, and the presentation fixes;\n"
+            + "- keep everything else as it is: the facts, numbers, equations, chemical formulas and the order of ideas;\n"
+            + "- keep every placeholder like ⟦FIG1⟧ exactly as it is, on its own line, in the same place (it stands for a "
+            + "diagram);\n"
+            + "- exam-ready layout: short headings, numbered steps, formula → substitution with units → result, the final "
+            + "answer in bold with its unit, balanced equations with conditions, tables where they help; Markdown with "
+            + "$…$ for maths;\n"
+            + "- keep the hidden ```learn block at the end if the draft has one;\n"
+            + "- no new facts, no comments about the draft, the examiner or the editing. Output only the final answer.";
+
+    /** Diagrams and structures are kept out of the editor's hands (and its bill): swapped for placeholders. */
+    static String protect(String text, java.util.List<String> figs) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("```(svg|smiles|mermaid|graph|plot)[\\s\\S]*?```").matcher(text);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            figs.add(m.group());
+            m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement("⟦FIG" + figs.size() + "⟧"));
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
+    static String restore(String text, java.util.List<String> figs) {
+        String t = text;
+        for (int i = 0; i < figs.size(); i++) t = t.replace("⟦FIG" + (i + 1) + "⟧", figs.get(i));
+        return t;
+    }
+
+    /** Every diagram came back. */
+    static boolean complete(String edited, int figs) {
+        for (int i = 1; i <= figs; i++) if (!edited.contains("⟦FIG" + i + "⟧")) return false;
+        return true;
+    }
+
+    static String editorRequest(String question, String draft, JSONObject v, boolean corrections) {
+        StringBuilder s = new StringBuilder("QUESTION:\n").append(question == null ? "" : question.trim())
+                .append("\n\nDRAFT ANSWER:\n").append(draft).append("\n\n");
+        JSONArray is = v.optJSONArray("issues");
+        if (corrections && is != null && is.length() > 0) {
+            s.append("EXAMINER'S CORRECTIONS (apply every one):\n");
+            for (int i = 0; i < Math.min(12, is.length()); i++) s.append("- ").append(is.optString(i)).append('\n');
+            String fin = v.optString("final").trim();
+            if (!fin.isEmpty()) s.append("Examiner's final answer: ").append(fin).append('\n');
+        } else {
+            s.append("The examiner found the content correct: change no fact or number.\n");
+        }
+        JSONArray st = v.optJSONArray("style");
+        if (st != null && st.length() > 0) {
+            s.append("PRESENTATION FIXES:\n");
+            for (int i = 0; i < Math.min(6, st.length()); i++) s.append("- ").append(st.optString(i)).append('\n');
+        }
+        s.append("\nWrite the final answer now.");
+        return s.toString();
+    }
+
+    static boolean hasStyle(JSONObject v) {
+        JSONArray st = v == null ? null : v.optJSONArray("style");
+        return st != null && st.length() > 0;
+    }
 
     /** Builds the checker's conversation: the student's conversation, the answer, then the request. */
     static JSONArray conversation(JSONArray conv, String answer) throws JSONException {
