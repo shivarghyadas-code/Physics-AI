@@ -381,6 +381,7 @@ window.Booklet = (() => {
       await frame();
       for (let i = 0; i < pages.length; i++) {
         if (o.progress) o.progress('Making the PDF… page ' + (i + 1) + ' of ' + pages.length);
+        if (window.DocPdf && DocPdf.prepare) await DocPdf.prepare(pages[i]);   // √, matrices, determinants
         const c = await window.html2canvas(pages[i], { scale: 2, backgroundColor: '#ffffff', logging: false, width: W, height: H });
         const b64 = c.toDataURL('image/jpeg', 0.84).split(',')[1];
         if (o.send(i, pages.length, b64) === false) throw new Error('could not save page ' + (i + 1));

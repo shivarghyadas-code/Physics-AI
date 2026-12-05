@@ -438,12 +438,15 @@ window.Papers = (() => {
    */
   function suggestUnits(s) {
     const u = WRITTEN_UNITS['xii-4'][s] || [];
-    const split = (parts) => parts.map(([n, m]) => n + ' × ' + m + ' marks').join(' + ') + ' = '
-      + parts.reduce((a, [n, m]) => a + n * m, 0) + ' marks';
+    const total = (parts) => parts.reduce((a, [n, m]) => a + n * m, 0);
+    const split = (parts) => parts.map(([n, m]) => n + ' × ' + m + ' marks').join(' + ') + ' = ' + total(parts) + ' marks';
+    const fm = u.reduce((a, [, parts]) => a + total(parts), 0);   // Mathematics 40, Physics and Chemistry 35
     return {
-      exam: 'WBCHSE Class XII Semester IV ' + NAME[s] + ' (written, 40 marks, 2 hours)',
+      exam: 'WBCHSE Class XII Semester IV ' + NAME[s] + ' (written, ' + fm + ' marks, 2 hours)',
+      subject: NAME[s],
       units: u.map(([t, parts]) => [t, split(parts)]),
-      all: u.map(([t, parts]) => t + ': ' + split(parts)).join('; ')
+      all: u.map(([t, parts]) => t + ': ' + split(parts)).join('; '),
+      sem3: (MCQ_UNITS['xii-3'][s] || []).map(([t, m]) => t + ' ' + m + ' marks').join('; ')
     };
   }
 
