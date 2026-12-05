@@ -103,6 +103,19 @@
    * @param {string} md       the answer text so far
    * @param {boolean} partial true while the answer is still arriving
    */
+  function splitNumbered(text) {
+    const L = text.split('\n');
+    const item = /^ {0,3}\d{1,3}[.)][ \t]/, listLine = /^\s*(\d{1,3}[.)]|[-*+])[ \t]/;
+    let fence = /^\s*```/.test(L[0] || '');
+    for (let i = 1; i < L.length; i++) {
+      if (/^\s*```/.test(L[i])) { fence = !fence; continue; }
+      if (fence) continue;
+      const prev = L[i - 1];
+      if (item.test(L[i]) && prev.trim() && !listLine.test(prev) && !/^\s*\|/.test(prev)) L[i] = '\n' + L[i];
+    }
+    return L.join('\n');
+  }
+
   function render(md, partial) {
     let text = String(md || '');
     const svgs = [], maths = [];
@@ -143,6 +156,10 @@
     }
 
     text = text.replace(/§C(\d+)§/g, (_, i) => codes[+i]);
+
+    // 3b. A numbered question right after a plain line (e.g. "[5] (NCERT Ex 4.6 type)" below a displayed equation,
+    // which ends the list) would be glued onto that line by Markdown ("… type) 2. ★★★ If A = …"): start it afresh.
+    text = splitNumbered(text);
 
     // 4. Markdown -> HTML -> sanitise
     let html = marked.parse(text);

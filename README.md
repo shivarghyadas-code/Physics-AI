@@ -91,5 +91,7 @@ Low cost by design:
   never Sonnet, Opus, Sol or Astra, with room for 7,000 tokens at most. Roughly ₹0.30 or less a chapter on Haiku.
 - **Questions only:** answers only when you tap **✍️ Answers for ★★★** or **✍️ All answers** (answers are double-checked).
 - **Saved:** tapping the same chapter again opens your saved suggestion free, with no AI used. **🆕 New set** asks for a different one.
+- **WB board pattern:** at the Class 11–12 level, every Suggestion, Practice set and Question paper carries the app's WBCHSE board pack (`Board.java`): the official Semester IV syllabus with what is OUT, the exact marks split, and the question types the WB HS papers keep repeating — so all three AIs write West Bengal board questions, not CBSE ones. A typed chapter or "full syllabus" follows it too.
+- **★ Whole Class XII:** a suggestion over both semesters in the old full-year HS style.
 
 No one knows the real paper: a suggestion covers the common question types, so finish the chapter too.

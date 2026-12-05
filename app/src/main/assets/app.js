@@ -691,6 +691,9 @@
       const su = Papers.suggestUnits('phys');
       add('★ Full Sem IV suggestion', 'chap mock', () => suggest('Sem IV · all chapters', 'Suggestion for the whole ' + su.exam
         + '. Chapter split: ' + su.all + '.'));
+      add('★ Whole Class XII', 'chap mock', () => suggest('Class XII · both semesters', 'Suggestion for the whole WBCHSE Class XII '
+        + su.subject + ' syllabus (both semesters, old full-year HS style). Semester III chapters (MCQ exam): ' + su.sem3
+        + '. Semester IV chapters: ' + su.all + '.'));
       su.units.forEach(([t, split]) => add(t, 'chap', () => suggest('Sem IV · ' + t, 'Suggestion: ' + t + ' — ' + su.exam
         + '. This chapter carries ' + split + '.')));
     } else {

@@ -27,6 +27,40 @@ window.DocPdf = (() => {
     return e;
   }
 
+  /**
+   * html2canvas mis-draws KaTeX's own little SVGs — the √ sign, the tall | | of a determinant, the [ ] of a matrix,
+   * long arrows and wide hats — because they are sized in em and sit in clipped boxes (on the phone the √ vanished,
+   * matrices came out scrambled). Just before a page is drawn, each one is swapped for a picture of exactly its
+   * visible size, which html2canvas draws faithfully.
+   */
+  async function prepare(root) {
+    const imgs = [];
+    root.querySelectorAll('.katex svg').forEach((svg) => {
+      const par = svg.parentElement;
+      const r = svg.getBoundingClientRect();
+      if (!par || !r.width || !r.height) return;
+      // rectangles come back zoomed (booklet pages may use CSS zoom); the picture needs plain CSS pixels
+      const pr = par.getBoundingClientRect();
+      const k = par.offsetHeight > 0 && pr.height > 0 ? pr.height / par.offsetHeight : 1;
+      let w = r.width, h = r.height;
+      if (getComputedStyle(par).overflow === 'hidden' && pr.width > 0 && pr.width < w) w = pr.width;
+      w /= k; h /= k;
+      const c = svg.cloneNode(true);
+      c.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      c.setAttribute('width', w.toFixed(2));
+      c.setAttribute('height', h.toFixed(2));
+      c.setAttribute('fill', getComputedStyle(svg).color || '#000');
+      c.removeAttribute('style');
+      const img = new Image();
+      img.alt = '';
+      img.style.cssText = 'display:block;width:' + w.toFixed(2) + 'px;height:' + h.toFixed(2) + 'px;max-width:none;margin:0;padding:0;border:0';
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(c));
+      svg.replaceWith(img);
+      imgs.push(img);
+    });
+    await Promise.all(imgs.map((i) => (i.complete ? null : new Promise((res) => { i.onload = i.onerror = res; }))));
+  }
+
   /** A short title for the PDF from the question (or the answer's first heading). */
   function titleOf(question, text) {
     let t = String(question || '').replace(/\s+/g, ' ').trim()
@@ -147,6 +181,7 @@ window.DocPdf = (() => {
 
       for (let i = 0; i < pages.length; i++) {
         if (o.progress) o.progress('Making the PDF… page ' + (i + 1) + ' of ' + pages.length);
+        await prepare(pages[i]);
         const c = await window.html2canvas(pages[i], { scale: 2, backgroundColor: '#ffffff', logging: false, width: W, height: H });
         const b64 = c.toDataURL('image/jpeg', 0.86).split(',')[1];
         if (o.send(i, pages.length, b64) === false) throw new Error('could not save page ' + (i + 1));
@@ -166,5 +201,5 @@ window.DocPdf = (() => {
       || /\b(as|in|into)\s+(a\s+)?pdf\b/i.test(t);
   }
 
-  return { make, wants, titleOf };
+  return { make, wants, titleOf, prepare };
 })();
