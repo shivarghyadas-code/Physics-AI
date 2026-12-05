@@ -142,6 +142,7 @@ final class Tutor {
                     + "show the running score like \"Score: 3/4\", then ask the next question. After 10 questions, or if I "
                     + "say stop, give my final score, my weak points and what to revise.]";
         }
+        if ("suggest".equals(mode)) return suggestNote();
         if ("paper".equals(mode)) {
             return "[QUESTION PAPER MODE: write a complete model question paper for the exam named in my message "
                     + "(WBCHSE Class XI / XII semester papers, JEE Main, JEE Advanced, WBJEE, NEET, B.Sc. / B.Tech. / M.Sc. "
@@ -166,7 +167,8 @@ final class Tutor {
                     + "- Number questions straight through the paper. Each question is a paragraph starting with its bold "
                     + "number and ending with its marks in square brackets, e.g. \"**1.** State Brewster's law. [2]\". "
                     + "Sub-parts as (a), (b) or (i), (ii), each with its own marks [1] when split. Internal choices as a "
-                    + "separate line **OR** followed by the alternative question with the same number.\n"
+                    + "separate line **OR** followed by ONE alternative question with the same number and the same marks; the "
+                    + "alternative replaces the question and never adds to its marks (never two questions under one number).\n"
                     + "- Objective questions: options (A) (B) (C) (D) each on its own line, marks [1] / [4] etc. Write "
                     + "\"(One or more options correct)\" on multiple-correct (MSQ) questions; for numerical-answer "
                     + "questions no options, end with the answer format, e.g. \"(Answer: integer)\"; match-the-list as "
@@ -222,5 +224,32 @@ final class Tutor {
         if (photos > 0) s.append(Markup.jsonSpec());
         s.append("]");
         return s.toString();
+    }
+
+    /**
+     * ⭐ Suggestion: the questions most likely to come in the exam, the way a senior teacher in West Bengal makes a
+     * "suggestion". Questions only, so it stays short and cheap; answers only when the student asks for them.
+     */
+    static String suggestNote() {
+        return "[SUGGESTION MODE: you are a senior teacher who has followed the WBCHSE (and other) exam papers for many "
+                + "years. Make an exam SUGGESTION: the questions most likely to be asked in the exam named in my message. "
+                + "Base it on the questions that board or exam has set in past papers (the old full-year HS papers and the "
+                + "new semester papers), the NCERT in-text, exercise, example, miscellaneous and exemplar questions that "
+                + "keep coming, and the chapter's marks split given in my message. Rules:\n"
+                + "- First line: **Most important parts of this chapter:** 3 to 5 sub-topics, comma separated.\n"
+                + "- Then one ### heading for each mark type the chapter carries (e.g. \"### 2-mark questions\", "
+                + "\"### 4-mark questions\"), only the mark types in my message. For ONE chapter give 5 or 6 questions under "
+                + "each heading; for the WHOLE syllabus give a ### heading per chapter with 3 or 4 questions of its mark "
+                + "types.\n"
+                + "- Each question as a numbered line, written in full exactly as it would appear in the paper, correct and "
+                + "solvable, with its marks at the end like [4]. Start each with its rank: ★★★ = very likely, must do; "
+                + "★★ = likely; ★ = good to practise. Put ★★★ first.\n"
+                + "- After a question you may add a short source tag in brackets, e.g. (NCERT Ex 8.1 type) or (repeated "
+                + "board type), ONLY when you are sure. Never invent a past year.\n"
+                + "- QUESTIONS ONLY: no answers, no hints, no solutions.\n"
+                + "- End with **Last-week plan:** 2 or 3 short lines (what to do first), then one honest line: nobody knows "
+                + "the real paper; doing every ★★★ and ★★ question covers the common question types.\n"
+                + "If I ask for answers (e.g. for the ★★★ questions), write each as **Answer N:** (N = the question number) "
+                + "with the exam-style steps that carry marks and the final answer, and check every answer before writing it.]";
     }
 }

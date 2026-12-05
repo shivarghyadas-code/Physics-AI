@@ -63,6 +63,7 @@ final class Saver {
         switch (mode == null ? "" : mode) {
             case "check": return 10000;
             case "paper": return 16000;
+            case "suggest": return 7000;      // a list of questions (or their answers when asked)
             case "teach": case "visual": case "trick": case "formula": case "practice": return 9000;
             case "board": return Math.min(8000, 2500 + Math.max(1, marks) * 600);
             default:

@@ -32,7 +32,7 @@
     bsc: 'BSc (Hons) and BTech Engineering Physics: calculus-based, full derivations, university exam style.',
     msc: 'MSc, CSIR-NET, GATE, JEST, JAM: full rigour, advanced methods and notation.'
   };
-  const MODE_TAG = { trick: 'Quick tricks', visual: 'Picture lesson', ask: '', teach: 'Teach me', board: 'Exam answer', quiz: 'Quiz', check: 'Check my work', paper: 'Question paper' };
+  const MODE_TAG = { trick: 'Quick tricks', visual: 'Picture lesson', ask: '', teach: 'Teach me', board: 'Exam answer', quiz: 'Quiz', check: 'Check my work', paper: 'Question paper', suggest: 'Suggestion' };
   const PLACE = {
     trick: 'Which formula or topic do you want a quick trick for?',
     visual: 'What should I teach you with pictures? e.g. a chapter, a topic or a question',
@@ -41,11 +41,12 @@
     teach: 'What should I teach you?',
     board: 'Which question should I answer for the exam?',
     quiz: 'Pick a chapter, or type your answer…',
-    check: 'Add pages (📷), then send'
+    check: 'Add pages (📷), then send',
+    suggest: 'Tap a chapter above, or type one for its suggestion'
   };
 
   const S = {
-    chatId: '', msgs: [], mode: 'ask', marks: 3, attached: 0, busy: false,
+    chatId: '', msgs: [], sugg: {}, suggPending: '', chipsSugg: false, mode: 'ask', marks: 3, attached: 0, busy: false,
     settings: { lang: 'en', level: 'board', theme: 'light', size: 'm', ai: 'auto', cmodel: 'sonnet', first: 'claude', omodel: 'smart', easy: 'gemini', medium: 'openai', hard: 'claude', teamhard: 'off', strong: 'on' }, hasKey: false,
     keys: { claude: false, openai: false, gemini: false },
     liveEl: null, liveText: '', raf: 0, nextLv: ''
@@ -370,7 +371,16 @@
       const lu = S.msgs[lastUserIndex()] || {};
       if (!m.error && !/visual|check|paper/.test(lu.mode || '')) add('🖼️ Explain with pictures', pictureAgain);
       if (!m.error && !/trick|check|paper/.test(lu.mode || '')) add('⚡ Short trick', () => trickFor('', ''));
-      add('↻ Try again', () => retry());
+      if (!m.error && lu.mode === 'suggest' && !/\*\*Answer/.test(m.text || '')) {
+        add('✍️ Answers for ★★★', () => { setMode('suggest', true); send('Give the answers for the ★★★ questions, exam-style.'); });
+        add('✍️ All answers', () => { setMode('suggest', true); send('Give the answers for all the questions, exam-style.'); });
+      }
+      if (!m.error && lu.mode === 'suggest') {
+        const k = suggKeyOf(S.chatId);
+        const first = S.msgs.find((x) => x.role === 'user');
+        if (k && first) add('🆕 New set', () => suggest(k, first.text.replace(/ Give a different set from the last suggestion\.$/, ''), true));
+      }
+      if (lu.mode !== 'suggest') add('↻ Try again', () => retry());
     }
   }
 
@@ -471,6 +481,10 @@
     onChat(json) {
       const c = JSON.parse(json);
       S.chatId = c.id; S.msgs = c.messages || [];
+      if (S.suggPending) {
+        S.sugg[S.suggPending] = c.id; S.suggPending = '';
+        call('adaptSet', 'sugg', JSON.stringify(S.sugg));
+      }
       renderAll();
     },
     onStart(chatId) {
@@ -649,7 +663,9 @@
     const on = document.querySelector('.mode.on');
     if (on) on.scrollIntoView({ inline: 'nearest', block: 'nearest' });
     $('#marksRow').hidden = m !== 'board';
-    $('#chapters').hidden = !((m === 'quiz' || m === 'teach' || m === 'visual' || m === 'trick') && !modeRunning(m));
+    const sg = m === 'suggest' && !modeRunning(m);
+    $('#chapters').hidden = !(sg || ((m === 'quiz' || m === 'teach' || m === 'visual' || m === 'trick') && !modeRunning(m)));
+    if (sg) { suggestChips($('#chapters')); S.chipsSugg = true; } else if (S.chipsSugg) { S.chipsSugg = false; fillTopics(); }
     $('#input').placeholder = PLACE[m];
     if (m === 'check' && !S.attached && !quiet) $('#photoSheet').hidden = false;
   }
@@ -664,6 +680,42 @@
       chips.appendChild(b);
     });
   }
+  // ------------------------------------------------------------------ suggestion (exam-likely questions)
+  // One tap = one cheap request (free Gemini first, else Claude Haiku / ChatGPT Terra), questions only. The suggestion is
+  // saved as a chat; tapping the same chapter again opens it for free instead of asking the AI again.
+  function suggestChips(box) {
+    box.innerHTML = '';
+    const add = (label, cls, fn) => { const b = document.createElement('button'); b.className = cls; b.textContent = label; b.onclick = fn; box.appendChild(b); };
+    const lv = S.settings.level;
+    if (lv === 'board' && window.Papers && Papers.suggestUnits) {
+      const su = Papers.suggestUnits('phys');
+      add('★ Full Sem IV suggestion', 'chap mock', () => suggest('Sem IV · all chapters', 'Suggestion for the whole ' + su.exam
+        + '. Chapter split: ' + su.all + '.'));
+      su.units.forEach(([t, split]) => add(t, 'chap', () => suggest('Sem IV · ' + t, 'Suggestion: ' + t + ' — ' + su.exam
+        + '. This chapter carries ' + split + '.')));
+    } else {
+      const exam = { jee: 'JEE Main / Advanced', ug: 'a BSc / BTech university semester exam', bsc: 'a BSc / BTech university semester exam',
+        pg: 'an MSc semester exam / CSIR-NET / GATE / IIT JAM', msc: 'an MSc semester exam / CSIR-NET / GATE / IIT JAM' }[lv] || 'the exam';
+      (TOPICS[lv] || TOPICS.board).forEach((t) => add(t, 'chap', () => suggest(lv + ' · ' + t, 'Suggestion: ' + t + ' — the most likely questions for ' + exam + '.')));
+    }
+    box.scrollLeft = 0;
+  }
+  function suggest(key, text, fresh) {
+    if (S.busy) return;
+    const id = S.sugg[key];
+    if (!fresh && id && call('openChat', id)) {
+      openChat(id);
+      toast('Your saved suggestion — opened free, no AI used. Tap 🆕 New set for a different one.');
+      return;
+    }
+    newChat(); setMode('suggest', true);
+    S.suggPending = key;
+    send(text + (fresh ? ' Give a different set from the last suggestion.' : ''));
+  }
+  function suggKeyOf(chatId) {
+    return Object.keys(S.sugg).find((k) => S.sugg[k] === chatId) || '';
+  }
+
   function setMarks(n) {
     S.marks = n;
     $$('.mk').forEach((b) => b.classList.toggle('on', +b.dataset.m === n));
@@ -870,7 +922,11 @@
     $$('.mode').forEach((b) => { b.onclick = () => { setMode(b.dataset.mode); if (b.dataset.mode === 'paper') openPaper(); }; });
     bindAdapt();
     let savedPaper = null;
-    try { savedPaper = JSON.parse(call('adaptInfo') || '{}').paper || null; } catch (e) { savedPaper = null; }
+    try {
+      const ai = JSON.parse(call('adaptInfo') || '{}');
+      savedPaper = ai.paper || null;
+      S.sugg = ai.sugg && typeof ai.sugg === 'object' ? ai.sugg : {};
+    } catch (e) { savedPaper = null; }
     if (window.Papers) Papers.init({ subj: 'phys', saved: savedPaper, remember: (x) => call('adaptSet', 'paper', x), make: (t) => { setMode('paper', true); send(t); } });
     $$('#paperSheet [data-close]').forEach((x) => { x.onclick = () => { $('#paperSheet').hidden = true; }; });
     $('#lvBtn').onclick = openLvSheet;

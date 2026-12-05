@@ -315,7 +315,7 @@ public final class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ asking Gemini
 
-    private static final String[] MODES = {"ask", "teach", "visual", "trick", "board", "quiz", "check", "paper"};
+    private static final String[] MODES = {"ask", "teach", "visual", "trick", "board", "quiz", "check", "paper", "suggest"};
 
     private static String validMode(String m) {
         for (String x : MODES) if (x.equals(m)) return m;
@@ -1039,6 +1039,12 @@ public final class MainActivity extends Activity {
             toast("Today's paid limit is used up — the free Gemini key is answering.");
             order0 = free;
         }
+        // a suggestion is a list of questions: free Gemini first, then the cheapest paid model (Claude Haiku), ChatGPT last
+        if (only == null && "suggest".equals(qmode)) {
+            List<String> o = new ArrayList<>();
+            for (String a : new String[]{"gemini", "claude", "openai"}) if (order0.contains(a)) o.add(a);
+            if (!o.isEmpty()) order0 = o;
+        }
         final List<String> order = order0;
         final boolean second = only != null;
         js("App.onStart(" + q(id) + ")");
@@ -1075,7 +1081,11 @@ public final class MainActivity extends Activity {
                     String ai = order.get(i);
                     try {
                         int size = Saver.size(level, boost + (second ? 1 : 0), picked, qmode);
-                        if (saver && !"team".equals(ai)) {
+                        if ("suggest".equals(qmode) && !"team".equals(ai)) {
+                            store.tier.set("t" + Math.min(size, 1));          // Claude Haiku / ChatGPT Terra at most
+                            store.cap.set(Saver.cap(qmode, level, 0));
+                            store.effort.set("low");
+                        } else if (saver && !"team".equals(ai)) {
                             store.tier.set("t" + size);
                             store.cap.set(Saver.cap(qmode, level, lastUser(chat).optInt("marks")));
                             store.effort.set(Saver.effort(size));

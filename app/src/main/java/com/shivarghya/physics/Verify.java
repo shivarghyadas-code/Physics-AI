@@ -144,6 +144,7 @@ final class Verify {
     /** Modes where the answer is something the student will write in an exam or learn as fact. */
     static boolean worth(String mode, String text) {
         if (text == null || text.length() < 120) return false;
+        if ("suggest".equals(mode)) return text.contains("**Answer");   // only answers are checked; a question list is not
         return !"check".equals(mode);
     }
 }

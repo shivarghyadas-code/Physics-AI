@@ -39,7 +39,7 @@ final class Router {
     static int level(String mode, String text, int images, int marks, String level) {
         String t = text == null ? "" : text.trim();
         if ("check".equals(mode)) return images > 0 || t.length() > 150 ? HARD : MEDIUM;   // marking must be right
-        if ("formula".equals(mode) || "quiz".equals(mode)) return MEDIUM;
+        if ("formula".equals(mode) || "quiz".equals(mode) || "suggest".equals(mode)) return MEDIUM;
         if ("paper".equals(mode)) return HARD;   // a whole paper must be right and match the pattern
         if ("teach".equals(mode)) return t.length() < 25 ? EASY : MEDIUM;
         if ("practice".equals(mode)) return t.startsWith("Make a FULL MOCK PAPER") ? HARD : MEDIUM;

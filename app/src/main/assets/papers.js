@@ -405,7 +405,10 @@ window.Papers = (() => {
     if (p && p.big && st.len === 'half') t += '\nHALF LENGTH practice paper: half the number of questions in every section (round up), same marks per question, same marking scheme; give the new full marks and time in the header.';
     const written = p ? p.kind === 'written' && p.wb && p.choice : /xi|xii/.test(st.level);
     if (written) {
-      t += st.choice === 'or' ? '\nGive internal choice in the board\'s 2X way: every question has an alternative after a line "OR" (answer any one).'
+      t += st.choice === 'or' ? '\nGive internal choice in the board\'s 2X way: after EVERY question write a line "OR" and ONE alternative '
+        + 'question of the same marks (same chapter), with the same question number; the student answers one of the two. '
+        + 'The alternative REPLACES the question, it does not add marks: never put two separate questions under one number, '
+        + 'never double a question\'s marks, and count each OR pair once in the Marks check, which must still equal the full marks.'
         : '\nAll questions compulsory, no OR choices.';
     }
     t += st.ans === 'yes'
@@ -429,5 +432,20 @@ window.Papers = (() => {
   }
   function open() { ui(); q('#paperSheet').hidden = false; }
 
-  return { init, open, build, exams, LEVELS, _st: st };
+  /**
+   * Suggestion chips: the Semester IV chapters with the board's question split, e.g.
+   * ['Application of Integrals', '1 × 2 marks + 1 × 4 marks = 6 marks'], and the line for the whole paper.
+   */
+  function suggestUnits(s) {
+    const u = WRITTEN_UNITS['xii-4'][s] || [];
+    const split = (parts) => parts.map(([n, m]) => n + ' × ' + m + ' marks').join(' + ') + ' = '
+      + parts.reduce((a, [n, m]) => a + n * m, 0) + ' marks';
+    return {
+      exam: 'WBCHSE Class XII Semester IV ' + NAME[s] + ' (written, 40 marks, 2 hours)',
+      units: u.map(([t, parts]) => [t, split(parts)]),
+      all: u.map(([t, parts]) => t + ': ' + split(parts)).join('; ')
+    };
+  }
+
+  return { init, open, build, exams, suggestUnits, LEVELS, _st: st };
 })();

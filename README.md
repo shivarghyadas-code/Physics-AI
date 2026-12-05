@@ -79,3 +79,17 @@ You can also just type, e.g. "35 marks paper on Optics with answers".
 paper code and centre no., instructions and the examiner's marks cage; the numbers on every page; page x of y; answer
 key on new pages. Write the Serial No. on your answer script (or tap *✍️ Check my answers*): in Check my work the app
 finds that paper and marks your script against it, question by question.
+
+### ⭐ Suggestion (exam-likely questions)
+
+Tap **⭐ Suggestion**, then a Semester IV chapter (or **★ Full Sem IV suggestion**). The app lists the questions most
+likely to come, written as in the paper, ranked ★★★ (must do) / ★★ / ★, only of the mark types that chapter carries in
+the board's split (e.g. Application of Integrals: 2-mark and 4-mark). At JEE / BSc / MSc level the chips are that level's topics.
+
+Low cost by design:
+- **Free first:** the free Gemini key writes it whenever it is saved. Without Gemini: Claude Haiku first, then ChatGPT Terra,
+  never Sonnet, Opus, Sol or Astra, with room for 7,000 tokens at most. Roughly ₹0.30 or less a chapter on Haiku.
+- **Questions only:** answers only when you tap **✍️ Answers for ★★★** or **✍️ All answers** (answers are double-checked).
+- **Saved:** tapping the same chapter again opens your saved suggestion free, with no AI used. **🆕 New set** asks for a different one.
+
+No one knows the real paper: a suggestion covers the common question types, so finish the chapter too.

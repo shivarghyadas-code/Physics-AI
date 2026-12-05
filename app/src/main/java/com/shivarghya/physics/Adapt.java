@@ -54,6 +54,7 @@ final class Adapt {
             if ("on".equals(key)) prof.put("on", !"false".equals(val));
             else if ("style".equals(key) && val.matches("auto|visual|steps|short")) prof.put("style", val);
             else if ("paper".equals(key) && val.length() < 2000) prof.put("paper", new JSONObject(val));
+            else if ("sugg".equals(key) && val.length() < 6000) prof.put("sugg", new JSONObject(val));
             else return;
             save();
         } catch (JSONException ignored) {
@@ -430,6 +431,7 @@ final class Adapt {
             }
             o.put("fav", fav);
             if (prof.has("paper")) o.put("paper", prof.optJSONObject("paper"));
+            if (prof.has("sugg")) o.put("sugg", prof.optJSONObject("sugg"));
             return o.toString();
         } catch (JSONException e) {
             return "{}";
