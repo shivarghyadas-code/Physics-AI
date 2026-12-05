@@ -32,24 +32,29 @@ final class Saver {
         return system == null ? "" : system.replace(SPLIT, "\n\n");
     }
 
-    /** Which AIs to try, in order. keyed = AIs with a key. */
+    /**
+     * Which AIs to try, in order. keyed = AIs with a key. The free Gemini key goes first for everything - question
+     * papers and answer sheets too - except picture lessons (Claude Haiku draws far cleaner diagrams for very little)
+     * and "Try again", which asks a paid AI.
+     */
     static List<String> order(List<String> keyed, int level, int boost, String mode, String keep) {
         List<String> o = new ArrayList<>();
-        boolean paidFirst = level == Router.HARD || boost > 0 || "check".equals(mode) || "paper".equals(mode)
-                || "visual".equals(mode);   // picture lessons: Claude draws far cleaner diagrams, and Haiku costs very little
+        boolean paidFirst = boost > 0 || "visual".equals(mode);
         String[] pref = paidFirst ? new String[]{"claude", "openai", "gemini"} : new String[]{"gemini", "claude", "openai"};
         if (keep != null && keyed.contains(keep) && boost == 0) o.add(keep);
         for (String a : pref) if (keyed.contains(a) && !o.contains(a)) o.add(a);
         return o;
     }
 
-    /** Model size 0..3 (Claude: Haiku, Haiku, Sonnet, Opus; ChatGPT: Luna, Terra, Sol, Astra). */
+    /**
+     * Model size 0..2 (Claude: Haiku, Haiku, Sonnet; ChatGPT: Luna, Terra, Sol). Haiku / Terra by default, also for hard
+     * questions, papers and answer sheets; Sonnet / Sol only when the student picks Hard or taps Try again. The most
+     * expensive models (Opus, Astra) are never used by the credit saver.
+     */
     static int size(int level, int boost, boolean picked, String mode) {
-        int t = level == Router.EASY ? 0 : level == Router.HARD ? 2 : 1;
-        if (picked && level == Router.HARD) t = 3;                   // the student asked for the expert
-        if ("check".equals(mode) || "paper".equals(mode)) t = Math.max(t, 2);   // marks and papers must be right
-        if ("visual".equals(mode) || "teach".equals(mode) || "trick".equals(mode)) t = Math.max(t, 1);
-        return Math.min(3, t + Math.max(0, boost));
+        int t = level == Router.EASY ? 0 : 1;
+        if (picked && level == Router.HARD) t = 2;
+        return Math.min(2, t + Math.max(0, boost));
     }
 
     /** Room for the answer, in tokens. */

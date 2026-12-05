@@ -367,11 +367,18 @@
         <button data-v="on">On ✨</button>
         <button data-v="off">Off</button>
       </div>
-      <p class="small">On: the free Gemini key answers easy and medium questions; Claude and ChatGPT answer the hard ones,
-        check answer sheets and make papers — each with the smallest model that does the job well (Haiku / Luna for easy,
-        Haiku / Terra for medium, Sonnet / Sol for hard). Opus and Astra only when you pick Hard yourself or tap
-        ↻ Try again (each Try again uses a stronger model). Answers get the length the question needs, and the long
-        teacher instructions are cached, so follow-up questions cost much less.</p>
+      <p class="small">On: the free Gemini key answers first — also question papers and answer-sheet checks; Claude
+        Haiku or ChatGPT Terra (very cheap) answer when Gemini can't, and draw picture lessons. Claude Sonnet / ChatGPT Sol
+        only when you pick Hard yourself or tap ↻ Try again. The most expensive models (Opus, Astra) are never used.
+        Long teacher instructions are cached, so follow-up questions cost much less.</p>
+      <p class="small"><b>Daily limit</b> for Claude + ChatGPT — when it is used up, only the free Gemini key answers
+        until tomorrow:</p>
+      <div class="seg grid2" data-setting="budget">
+        <button data-v="0.1">$0.10 / day</button>
+        <button data-v="0.25">$0.25 / day</button>
+        <button data-v="0.5">$0.50 / day</button>
+        <button data-v="off">No limit</button>
+      </div>
       <p class="small"><b>✅ Double-check answers</b> — recommended for exams</p>
       <div class="seg" data-setting="verify">
         <button data-v="on">On ✅</button>

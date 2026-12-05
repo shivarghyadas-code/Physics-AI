@@ -85,6 +85,8 @@ final class OpenAI {
         String key = store.openaiKey();
         String model = store.openaiModel(choice);
         StringBuilder got = new StringBuilder();
+        boolean ok = false;
+        try {
         try {
             body.put("model", model);
             try {
@@ -109,6 +111,10 @@ final class OpenAI {
         } catch (IOException e) {
             if (call.cancelled) throw new Gemini.Cancelled();
             throw e;
+        }
+        ok = true;
+        } finally {
+            if (!ok) charge(store, "openai", model, got, body.toString().length());
         }
         store.addUsage("openai", model, Saver.LAST.get());
         Saver.LAST.remove();
@@ -162,7 +168,38 @@ final class OpenAI {
         return c;
     }
 
+    /**
+     * A new account has low per-minute limits: when the AI says "too many requests" (429) or "overloaded" (529), wait as
+     * long as it asks (up to a minute) and try once more; if the answer room is more than the account may use per
+     * minute, ask again with less room. Refused requests are not billed.
+     */
     private static void stream(String key, JSONObject body, Gemini.Call call, StringBuilder out, Gemini.Listener l)
+            throws IOException {
+        for (int attempt = 0; ; attempt++) {
+            try {
+                streamOnce(key, body, call, out, l);
+                return;
+            } catch (ApiError e) {
+                if (attempt >= 2 || out.length() > 0 || (e.code != 429 && e.code != 529 && e.code != 503)) throw e;
+                String m = String.valueOf(e.getMessage()).toLowerCase(java.util.Locale.ROOT);
+                String capKey = body.has("max_tokens") ? "max_tokens" : "max_completion_tokens";
+                int cap = body.optInt(capKey, 0);
+                if (m.contains("output tokens") && cap > 6000) {
+                    try { body.put(capKey, Math.max(6000, cap / 2)); } catch (JSONException ignored) { }
+                }
+                long wait = Math.min(60, Math.max(3, retryAfter));
+                for (long t = 0; t < wait * 10; t++) {
+                    if (call.cancelled) throw new Gemini.Cancelled();
+                    try { Thread.sleep(100); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); throw e; }
+                }
+            }
+        }
+    }
+
+    /** Seconds the server asked to wait (Retry-After), from the last refused request. */
+    private static volatile long retryAfter = 10;
+
+    private static void streamOnce(String key, JSONObject body, Gemini.Call call, StringBuilder out, Gemini.Listener l)
             throws IOException {
         HttpURLConnection c = open(URL_CHAT, key);
         call.conn = c;
@@ -175,7 +212,10 @@ final class OpenAI {
                 os.write(data);
             }
             int code = c.getResponseCode();
-            if (code != 200) throw parseError(code, Gemini.read(c.getErrorStream()));
+            if (code != 200) {
+                try { retryAfter = Long.parseLong(String.valueOf(c.getHeaderField("retry-after")).trim()); } catch (NumberFormatException ignored) { retryAfter = 10; }
+                throw parseError(code, Gemini.read(c.getErrorStream()));
+            }
 
             String finish = "", refusal = "";
             try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
@@ -323,5 +363,18 @@ final class OpenAI {
             return a.getMessage();
         }
         return Gemini.friendly(e);
+    }
+
+    /**
+     * A request that failed or was stopped after the AI started writing is still billed for what it read and wrote:
+     * count it too (output estimated from the text received when the stream ended early).
+     */
+    private static void charge(Store store, String ai, String model, StringBuilder got, int requestChars) {
+        long[] t = Saver.LAST.get();
+        Saver.LAST.remove();
+        if (t == null && got.length() == 0) return;          // refused before it started: not billed
+        if (t == null) t = new long[]{requestChars / 4, 0, 0, 0};
+        t[3] = Math.max(t[3], got.length() / 3);
+        store.addUsage(ai, model, t, false);
     }
 }

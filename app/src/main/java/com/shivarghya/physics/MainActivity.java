@@ -531,6 +531,7 @@ public final class MainActivity extends Activity {
                                  Gemini.Listener l, String chatId, int level, String qmode, int marks) throws Exception {
         String who = checker(ai);
         if (who == null || call.cancelled) return null;
+        if (!"gemini".equals(who) && !store.paidAllowed()) return null;
         String pt = store.tier.get(), pe = store.effort.get();
         Integer pc = store.cap.get();
         try {
@@ -540,7 +541,14 @@ public final class MainActivity extends Activity {
                 store.tier.set("t1");
                 store.cap.set(2500);
                 store.effort.set("medium");
-                String[] vr = ask(who, Verify.SYSTEM, Verify.conversation(conv, r[0]), call, s -> { }, chatId);
+                String pp = store.purpose.get();
+                store.purpose.set("double-check");
+                String[] vr;
+                try {
+                    vr = ask(who, Verify.SYSTEM, Verify.conversation(conv, r[0]), call, s -> { }, chatId);
+                } finally {
+                    store.purpose.set(pp);
+                }
                 v = Verify.verdict(vr[0]);
             } catch (Gemini.Cancelled e) {
                 throw e;
@@ -550,13 +558,16 @@ public final class MainActivity extends Activity {
             if (v == null) return null;
             if (!Verify.major(v)) return new String[]{r[0], r[1], r[2], null, "ok:" + who};
             // a real mistake: a stronger model writes it again, told what was found
-            String redo = store.has("claude") ? "claude" : store.has("openai") ? "openai" : ai;
+            String redo = !store.paidAllowed() ? "gemini"
+                    : store.has("claude") ? "claude" : store.has("openai") ? "openai" : ai;
+            if (!store.has(redo)) redo = ai;
             int big = Math.min(3, Math.max(2, size + 1));
             store.tier.set("t" + big);
             store.cap.set(Math.max(6000, Saver.cap(qmode, level, marks)));
             store.effort.set(Saver.effort(big));
             js("App.toast(" + q("✏️ A mistake was found — writing the answer again carefully…") + ")");
             try {
+                store.purpose.set("rewrite after check");
                 String[] r2 = ask(redo, sys + Verify.redoNote(v), conv, call, l, chatId);
                 return new String[]{r2[0], r2[1], r2[2], null, "fixed:" + who};
             } catch (Gemini.Cancelled e) {
@@ -576,15 +587,20 @@ public final class MainActivity extends Activity {
     }
 
     /** An AI that can look at one page and point at things on it: Gemini first (best at positions), then Claude, ChatGPT. */
+    /** What the page-finding calls of the current marked script cost (added to that answer's cost). */
+    private final double[] visionSpent = new double[1];
+
     private Locate.Vision vision() {
         final String ai = store.has("gemini") ? "gemini" : store.has("claude") ? "claude" : store.has("openai") ? "openai" : null;
-        if (ai == null) return null;
+        if (ai == null || (!"gemini".equals(ai) && !store.paidAllowed())) return null;
         return (jpg, prompt) -> {
             JSONArray conv = new JSONArray().put(new JSONObject().put("role", "user").put("parts", new JSONArray()
                     .put(new JSONObject().put("inlineData", new JSONObject().put("mimeType", "image/jpeg").put("data", Locate.b64(jpg))))
                     .put(new JSONObject().put("text", prompt))));
             String sys = "You find handwriting on scanned answer-script pages with exact coordinates. Reply with JSON only.";
             Gemini.Listener none = s -> { };
+            store.purpose.set("finding marks on the page");
+            store.spent.set(visionSpent);
             store.tier.set("t1");          // finding words on a page needs no big model
             store.cap.set(4000);
             store.effort.set("low");
@@ -597,6 +613,8 @@ public final class MainActivity extends Activity {
                 store.tier.remove();
                 store.cap.remove();
                 store.effort.remove();
+                store.spent.remove();
+                store.purpose.remove();
             }
         };
     }
@@ -635,7 +653,11 @@ public final class MainActivity extends Activity {
             }
             js("App.toast(" + q("Finding the exact spots on each page…") + ")");
             Markup.useFont(getAssets());
+            synchronized (visionSpent) { visionSpent[0] = 0; }
             Locate.refine(marks, pages, vision());
+            double extra;
+            synchronized (visionSpent) { extra = visionSpent[0]; }
+            if (extra > 0) reply.put("cost", Math.round((reply.optDouble("cost", 0) + extra) * 1e5) / 1e5);
             String pdf = "m" + System.currentTimeMillis() + ".pdf";
             File out = new File(chats.imageDir(id), pdf);
             if (Markup.makePdf(marks, pages, out, Chats.title(q.optString("text")))) {
@@ -917,9 +939,33 @@ public final class MainActivity extends Activity {
         final boolean saver = "on".equals(store.get("saver"));
         final boolean verify = "on".equals(store.get("verify"));
         final int boost = saver ? lastUser(chat).optInt("boost") : 0;   // each Try again: one size stronger
-        final List<String> order = only != null ? java.util.Collections.singletonList(only)
+        List<String> order0 = only != null ? java.util.Collections.singletonList(only)
                 : saver && auto ? Saver.order(store.keyed(), level, boost, qmode, lessonAi(chat))
                 : auto ? plan(chat, level) : plan(chat, Router.MEDIUM);
+        // today's spending limit reached: only the free Gemini key answers
+        if (!store.paidAllowed()) {
+            List<String> free = new ArrayList<>();
+            for (String a : order0) if ("gemini".equals(a)) free.add(a);
+            if (free.isEmpty() && store.has("gemini")) free.add("gemini");
+            if (free.isEmpty()) {
+                js("App.onStart(" + q(id) + ")");
+                final String msg = "Today's spending limit for Claude and ChatGPT ($" + store.get("budget") + ") is used up, "
+                        + "so nothing was sent and no credit was spent. It resets tomorrow. You can raise the limit in "
+                        + "Settings → Credit saver, or add a free Gemini key so the app keeps answering for free.";
+                work.execute(() -> {
+                    try {
+                        chat.getJSONArray("messages").put(new JSONObject().put("role", "model").put("error", true)
+                                .put("text", msg).put("time", System.currentTimeMillis()));
+                    } catch (JSONException ignored) { }
+                    chats.save(chat);
+                    js("App.onDone(" + q(id) + "," + q(chats.toScreen(chat)) + ")");
+                });
+                return;
+            }
+            toast("Today's paid limit is used up — the free Gemini key is answering.");
+            order0 = free;
+        }
+        final List<String> order = order0;
         final boolean second = only != null;
         js("App.onStart(" + q(id) + ")");
         if (!order.isEmpty()) {
@@ -963,6 +1009,8 @@ public final class MainActivity extends Activity {
                             store.tier.set("best");
                         }
                         store.spent.set(new double[1]);
+                        store.purpose.set("check".equals(qmode) ? "answer-sheet check" : "paper".equals(qmode) ? "question paper"
+                                : qmode + (boost > 0 ? " (try again)" : ""));
                         String[] r;
                         double cost;
                         String checked = "";
@@ -988,6 +1036,7 @@ public final class MainActivity extends Activity {
                             store.cap.remove();
                             store.effort.remove();
                             store.spent.remove();
+                            store.purpose.remove();
                         }
                         reply.put("role", "model").put("text", r[0]).put("model", r[1]).put("ai", r[2]);
                         if (r[3] != null) reply.put("team", new JSONArray(r[3]));
@@ -1072,7 +1121,7 @@ public final class MainActivity extends Activity {
         public String init() {
             try {
                 JSONObject st = new JSONObject();
-                for (String n : new String[]{"lang", "level", "theme", "size", "ai", "cmodel", "first", "omodel", "easy", "medium", "hard", "teamhard", "strong", "saver", "verify", "vlang"}) st.put(n, store.get(n));
+                for (String n : new String[]{"lang", "level", "theme", "size", "ai", "cmodel", "first", "omodel", "easy", "medium", "hard", "teamhard", "strong", "saver", "verify", "vlang", "budget"}) st.put(n, store.get(n));
                 return new JSONObject().put("hasKey", store.ready()).put("hasGemini", store.hasKey())
                         .put("hasClaude", !store.claudeKey().isEmpty()).put("hasOpenai", store.has("openai"))
                         .put("settings", st).toString();

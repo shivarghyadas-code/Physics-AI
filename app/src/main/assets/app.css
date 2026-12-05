@@ -409,3 +409,4 @@ html.dark .bk-card { background: #171a33; color: #9fa8ff; border-color: #7c86ff;
 .v-btns { display: flex; gap: 10px; justify-content: center; }
 .v-btns .pill { min-width: 120px; }
 .v-hint { margin: 8px 0 0; }
+.use-log li { margin: 3px 0; font-size: .92em; }

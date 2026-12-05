@@ -152,6 +152,7 @@ final class Store {
             case "saver": return p.getString("saver", "on");
             case "verify": return p.getString("verify", "on");
             case "vlang": return p.getString("vlang", "auto");
+            case "budget": return p.getString("budget", "0.25");
             case "cmodel": return p.getString("cmodel", "sonnet");
             case "first": {
                 String v = p.getString("first", "claude");
@@ -162,7 +163,7 @@ final class Store {
     }
 
     void set(String name, String value) {
-        if (!name.matches("lang|level|theme|size|ai|cmodel|first|omodel|easy|medium|hard|teamhard|strong|saver|verify|vlang") || value == null || !value.matches("[a-z]{1,8}")) return;
+        if (!name.matches("lang|level|theme|size|ai|cmodel|first|omodel|easy|medium|hard|teamhard|strong|saver|verify|vlang|budget") || value == null || !value.matches("[a-z]{1,8}")) return;
         p.edit().putString(name, value).apply();
     }
 
@@ -175,7 +176,14 @@ final class Store {
     // ------------------------------------------------------------------ what the paid AIs cost, by month
 
     /** Adds one request's tokens; returns its cost in USD. */
+    /** What the current request is for, shown in the spending log. */
+    final ThreadLocal<String> purpose = new ThreadLocal<>();
+
     synchronized double addUsage(String ai, String model, long[] t) {
+        return addUsage(ai, model, t, true);
+    }
+
+    synchronized double addUsage(String ai, String model, long[] t, boolean finished) {
         if (t == null) t = new long[4];
         double cost = Saver.cost(model, t[0], t[1], t[2], t[3]);
         double plain = Saver.plain(t[0], t[1], t[2], t[3]);
@@ -191,6 +199,17 @@ final class Store {
         } catch (org.json.JSONException ignored) { }
         double[] sp = spent.get();
         if (sp != null) sp[0] += cost;
+        if (!"gemini".equals(ai)) {
+            try {
+                org.json.JSONArray log = new org.json.JSONArray(p.getString("uselog", "[]"));
+                log.put(new org.json.JSONObject().put("at", System.currentTimeMillis()).put("ai", ai).put("model", model == null ? "" : model)
+                        .put("what", purpose.get() == null ? "answer" : purpose.get()).put("in", t[0]).put("cached", t[1])
+                        .put("write", t[2]).put("out", t[3]).put("cost", cost).put("ok", finished));
+                org.json.JSONArray keep = new org.json.JSONArray();
+                for (int i = Math.max(0, log.length() - 60); i < log.length(); i++) keep.put(log.get(i));
+                p.edit().putString("uselog", keep.toString()).apply();
+            } catch (org.json.JSONException ignored) { }
+        }
         return cost;
     }
 
@@ -200,9 +219,41 @@ final class Store {
         try {
             org.json.JSONObject m = new org.json.JSONObject(p.getString(key, "{}"));
             m.put("month", new java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale.ENGLISH).format(now));
+            m.put("log", new org.json.JSONArray(p.getString("uselog", "[]")));
             return m.toString();
         } catch (org.json.JSONException e) {
             return "{}";
         }
+    }
+
+    /** Paid credit spent today (this phone's day), from the request log. */
+    synchronized double todaySpent() {
+        String today = new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(new java.util.Date());
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US);
+        double sum = 0;
+        try {
+            org.json.JSONArray log = new org.json.JSONArray(p.getString("uselog", "[]"));
+            for (int i = 0; i < log.length(); i++) {
+                org.json.JSONObject e = log.getJSONObject(i);
+                if (today.equals(f.format(new java.util.Date(e.optLong("at"))))) sum += e.optDouble("cost", 0);
+            }
+        } catch (org.json.JSONException ignored) { }
+        return sum;
+    }
+
+    /** The daily limit in USD, or -1 for none. */
+    double budget() {
+        try {
+            String b = get("budget");
+            return "off".equals(b) ? -1 : Double.parseDouble(b);
+        } catch (NumberFormatException e) {
+            return 0.25;
+        }
+    }
+
+    /** May the paid AIs (Claude, ChatGPT) be used now? */
+    boolean paidAllowed() {
+        double b = budget();
+        return b < 0 || todaySpent() < b;
     }
 }

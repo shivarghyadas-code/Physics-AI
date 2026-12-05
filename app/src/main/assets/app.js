@@ -749,6 +749,22 @@
     if (!(x > 0)) return '$0';
     return x < 0.01 ? '$' + x.toFixed(4) : x < 1 ? '$' + x.toFixed(3) : '$' + x.toFixed(2);
   }
+  function logHtml(log) {
+    if (!log || !log.length) return '';
+    const name = (m) => /haiku/.test(m) ? 'Haiku' : /sonnet/.test(m) ? 'Sonnet' : /opus/.test(m) ? 'Opus' : /luna/.test(m) ? 'Luna'
+      : /terra/.test(m) ? 'Terra' : /astra/.test(m) ? 'Astra' : /sol/.test(m) ? 'Sol' : m;
+    const day = new Date().toDateString();
+    let today = 0;
+    log.forEach((e) => { if (new Date(e.at).toDateString() === day) today += e.cost || 0; });
+    const rows = log.slice(-15).reverse().map((e) => {
+      const t = new Date(e.at);
+      const when = t.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) + (t.toDateString() === day ? '' : ' ' + t.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }));
+      const tok = Math.round(((e.in || 0) + (e.cached || 0) + (e.write || 0)) / 100) / 10 + 'k in · ' + Math.round((e.out || 0) / 100) / 10 + 'k out';
+      return '<li>' + esc(when) + ' · ' + esc(e.what || 'answer') + ' · ' + (e.ai === 'claude' ? 'Claude ' : 'ChatGPT ') + esc(name(e.model || ''))
+        + ' · ' + tok + ' · <b>' + money(e.cost || 0) + '</b>' + (e.ok === false ? ' · <i>failed / stopped — still billed</i>' : '') + '</li>';
+    }).join('');
+    return '<p><b>Today: ' + money(today) + '</b> — every paid request, newest first:</p><ul class="use-log">' + rows + '</ul>';
+  }
   function useUi() {
     const box = $('#useInfo');
     if (!box) return;
@@ -758,10 +774,11 @@
       .map(([k, n]) => '<li>' + n + ': ' + (k === 'gemini' ? 'free plan' : money(u[k].cost)) + ' · ' + u[k].n + ' answers'
         + (u[k].cached ? ' · ' + Math.round(100 * u[k].cached / Math.max(1, u[k].in)) + '% of input from cache' : '') + '</li>');
     const total = (u.claude ? u.claude.cost || 0 : 0) + (u.openai ? u.openai.cost || 0 : 0);
-    box.innerHTML = rows.length
+    box.innerHTML = rows.length || (u.log && u.log.length)
       ? '<p><b>' + esc(u.month || 'This month') + '</b> — spent ' + money(total) + '</p><ul>' + rows.join('') + '</ul>'
         + (u.saved > 0.0001 ? '<p class="small">Saved ≈ ' + money(u.saved) + ' compared with sending everything to Claude Sonnet.</p>' : '')
-        + '<p class="small">Estimates from the token counts the AIs report and their list prices; your account page shows the exact bill.</p>'
+        + logHtml(u.log)
+        + '<p class="small">Worked out from the token counts Claude and ChatGPT send back and their list prices. Compare one line here with the same request in the Claude Console → Logs (or OpenAI → Usage). The console counts days in UTC (5:30 hours behind India) and its balance can take a few minutes to update.</p>'
       : '<p class="small">Nothing spent yet this month.</p>';
   }
   function checkTag(m) {
