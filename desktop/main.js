@@ -1,0 +1,448 @@
+'use strict';
+/**
+ * Physics AI for Windows. The same doubt solver as the phone app, with the same screen (web/), the same teacher and the
+ * same three AIs: the app judges how hard each question is and gives it to the right AI; free Gemini reads photos,
+ * draws diagrams and checks answers; Claude or ChatGPT only think and write.
+ */
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, nativeImage, safeStorage, Menu } = require('electron');
+const fs = require('fs');
+const path = require('path');
+const ai = require('./core/ai');
+const saver = require('./core/saver');
+const router = require('./core/router');
+const Store = require('./core/store');
+const Chats = require('./core/chats');
+const P = require('./prompts.json');
+
+const SUBJECT = 'physics';
+const APP = 'Physics AI';
+const MAX_TURNS = 16, MAX_PHOTOS_SENT = 4;
+const NAMES = { claude: 'Claude', openai: 'ChatGPT', gemini: 'Gemini' };
+const aiName = (a) => NAMES[a] || 'Gemini';
+const paid = (a) => a === 'claude' || a === 'openai';
+
+if (!app.requestSingleInstanceLock()) { app.quit(); }
+
+let win = null, store = null, chats = null, current = null, nextLevel = '', pageReady = false;
+const queued = [];
+let pending = null;   // {photo: Buffer, thumb: Buffer}
+
+function js(code) {
+  if (!win || win.isDestroyed()) return;
+  if (!pageReady) { queued.push(code); return; }
+  win.webContents.executeJavaScript(code).catch(() => {});
+}
+const q = (s) => JSON.stringify(s == null ? '' : String(s));
+const toast = (m) => js('App.toast(' + q(m) + ')');
+const route = (id, t) => js('App.onRoute(' + q(id) + ',' + q(t) + ')');
+
+function teacher(lang, share) { return P.system[SUBJECT + '|' + (lang === 'bn' ? 'bn' : 'en') + '|' + (share ? 1 : 0)]; }
+
+// ------------------------------------------------------------------ photos
+
+/** A photo for the AI (longest side 2000 px) and a small one for the screen. */
+function preparePhoto(img) {
+  if (!img || img.isEmpty()) throw new Error('Could not open that picture.');
+  const s = img.getSize();
+  const scale = (max) => (Math.max(s.width, s.height) > max ? img.resize(s.width >= s.height ? { width: max, quality: 'best' } : { height: max, quality: 'best' }) : img);
+  return { photo: scale(2000).toJPEG(88), thumb: scale(480).toJPEG(80) };
+}
+function attachImage(img) {
+  try {
+    pending = preparePhoto(img);
+    js('App.onAttach(' + q('data:image/jpeg;base64,' + pending.thumb.toString('base64')) + ')');
+  } catch (e) { pending = null; toast(e.message); }
+}
+
+// ------------------------------------------------------------------ the conversation sent to an AI
+
+function lastUser(chat) {
+  const ms = chat.messages || [];
+  for (let i = ms.length - 1; i >= 0; i--) if (ms[i].role === 'user') return ms[i];
+  return {};
+}
+function previousAnswer(chat) {
+  const ms = chat.messages || [];
+  let skipped = false;
+  for (let i = ms.length - 1; i >= 0; i--) {
+    if (ms[i].role === 'user') { if (!skipped) skipped = true; } else if (skipped && !ms[i].error) return ms[i];
+  }
+  return null;
+}
+
+/** useRead: a photo free Gemini already read out goes as that text, so a paid model does not pay to look at it. */
+function contents(chat, useRead) {
+  const ms = chat.messages || [];
+  const start = Math.max(0, ms.length - MAX_TURNS);
+  let left = MAX_PHOTOS_SENT;
+  const send = [];
+  for (let i = ms.length - 1; i >= start; i--) { const n = Chats.imgs(ms[i]).length; if (n > 0 && n <= left) { send[i] = true; left -= n; } }
+  const out = [];
+  let lastRole = '', parts = null;
+  for (let i = start; i < ms.length; i++) {
+    const m = ms[i];
+    if (m.error) continue;
+    const role = m.role === 'model' ? 'model' : 'user';
+    if (!out.length && role === 'model') continue;
+    if (role !== lastRole) { parts = []; out.push({ role, parts }); lastRole = role; }
+    if (role === 'user') {
+      let imgs = Chats.imgs(m);
+      const read = useRead ? (m.read || '') : '';
+      if (read) { parts.push({ text: '[My photo of the question, read out exactly by another AI:]\n' + read }); imgs = []; }
+      for (const n of imgs) {
+        if (!send[i]) { parts.push({ text: '[The student sent a photo here earlier.]' }); break; }
+        const f = chats.image(chat.id, n);
+        if (f) parts.push({ inlineData: { mimeType: 'image/jpeg', data: fs.readFileSync(f).toString('base64') } });
+      }
+      parts.push({ text: (m.text || '').trim() || "I can't understand this question in the photo. Solve it and explain it to me." });
+    } else {
+      parts.push({ text: m.text || '' });
+    }
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ who answers
+
+const levelName = (l) => (l === router.EASY ? 'easy' : l === router.HARD ? 'hard' : 'medium');
+const levelNum = (s) => (s === 'easy' ? router.EASY : s === 'hard' ? router.HARD : router.MEDIUM);
+
+/** The student's pick; a short follow-up keeps the level (and teacher) of the answer it is about; else judged. */
+function levelOf(chat) {
+  const u = lastUser(chat);
+  if (/^(easy|medium|hard)$/.test(u.hard || '')) return levelNum(u.hard);
+  const t = (u.text || '').trim();
+  const photos = Chats.imgs(u).length;
+  const prev = previousAnswer(chat);
+  if (prev && !photos && t.length < 140 && prev.level) return levelNum(prev.level);
+  return router.level(t, photos);
+}
+
+/** The cheapest AI for a side job: free Gemini, else the smallest paid model. */
+function cheapest() {
+  const o = [];
+  if (store.has('gemini')) o.push('gemini');
+  if (store.paidAllowed()) for (const a of ['claude', 'openai']) if (store.has(a)) o.push(a);
+  return o;
+}
+function checker(solver) {
+  for (const a of ['gemini', 'claude', 'openai']) if (a !== solver && store.has(a) && (a === 'gemini' || store.paidAllowed())) return a;
+  return null;
+}
+
+/** Job 1: free Gemini writes out the newest photo once; a paid solver then reads text instead of the picture. */
+async function readPhoto(chat, call, id, steps) {
+  const u = lastUser(chat);
+  if (!Chats.imgs(u).length || u.read || !store.has('gemini')) return;
+  route(id, '📷 Gemini is reading the photo (free)…');
+  try {
+    const parts = [];
+    for (const n of Chats.imgs(u)) { const f = chats.image(id, n); if (f) parts.push({ inlineData: { mimeType: 'image/jpeg', data: fs.readFileSync(f).toString('base64') } }); }
+    if (!parts.length) return;
+    parts.push({ text: 'Read out the question in this photo.' });
+    const r = await ai.ask('gemini', store, { purpose: 'read photo', spent: [0] }, P.reader, [{ role: 'user', parts }], call);
+    const t = r.text.trim();
+    if (t.length > 15 && !t.includes('UNREADABLE')) { u.read = t; chats.save(chat); steps.push('Gemini read the photo'); }
+  } catch (e) {
+    if (e instanceof ai.Cancelled) throw e;
+  }
+}
+
+/** Second AI checks like a strict board examiner; only a real mistake gets the answer written again, by Opus/Astra. */
+async function doubleCheck(solver, size, sys, conv, r, call, onText, id, ctx) {
+  const who = checker(solver);
+  if (!who || call.cancelled) return null;
+  route(id, '🔎 ' + aiName(who) + ' is checking the answer against the board rules…');
+  let v;
+  try {
+    const conv2 = JSON.parse(JSON.stringify(conv));
+    conv2.push({ role: 'model', parts: [{ text: r.text }] });
+    conv2.push({ role: 'user', parts: [{ text: 'Check the answer above as the strict examiner described. JSON only.' }] });
+    const reply = await ai.ask(who, store, Object.assign({}, ctx, { tier: 't2', cap: 2500, effort: 'low', purpose: 'check' }), P.verify, conv2, call);
+    v = verdict(reply.text);
+  } catch (e) {
+    if (e instanceof ai.Cancelled) throw e;
+    return null;
+  }
+  if (!v) return null;
+  const issues = Array.isArray(v.issues) ? v.issues : [];
+  if (!(String(v.severity).toLowerCase() === 'major' && issues.length)) return { r, tag: 'ok:' + who };
+  let redo = solver;
+  if ((solver === 'gemini' || size < 2) && store.paidAllowed()) { if (store.has('claude')) redo = 'claude'; else if (store.has('openai')) redo = 'openai'; }
+  if (redo !== 'gemini' && !store.paidAllowed()) redo = store.has('gemini') ? 'gemini' : solver;
+  route(id, '✏️ A mistake was found — ' + aiName(redo) + ' is writing it again carefully…');
+  let note = '\n\n[A STRICT EXAMINER CHECKED A FIRST DRAFT OF THIS ANSWER AND FOUND POSSIBLE MISTAKES:\n';
+  for (const i of issues.slice(0, 8)) note += '- ' + i + '\n';
+  if (String(v.final || '').trim()) note += "The examiner's own final answer: " + String(v.final).trim() + '\n';
+  note += 'Check each point yourself (the examiner can also be wrong), then write the complete, correct answer from the start in the usual parts, following the board rules. Do not mention the draft or the examiner.]';
+  try {
+    const r2 = await ai.ask(redo, store, Object.assign({}, ctx, { tier: 't3', cap: 12000, effort: saver.effort(3), purpose: 'rewrite after check' }), sys + note, conv, call, onText);
+    return { r: r2, tag: 'fixed:' + who };
+  } catch (e) {
+    if (e instanceof ai.Cancelled) throw e;
+    let w = r.text + '\n\n> ⚠️ **Check:** ' + aiName(who) + ' found possible mistakes:';
+    for (const i of issues.slice(0, 8)) w += '\n> - ' + i;
+    onText(w);
+    return { r: Object.assign({}, r, { text: w }), tag: 'warn:' + who };
+  }
+}
+function verdict(reply) {
+  const a = String(reply || '').indexOf('{'), b = String(reply || '').lastIndexOf('}');
+  if (a < 0 || b <= a) return null;
+  try { const o = JSON.parse(reply.slice(a, b + 1)); return o.severity ? o : null; } catch (e) { return null; }
+}
+
+/** Job 2: the solver only describes each diagram; the cheapest AI draws it as SVG. */
+async function drawDiagrams(text, question, call, onText, id, steps, ctx) {
+  const re = /```\s*draw\s*\n([\s\S]*?)```/g;
+  if (!re.test(text)) return text;
+  re.lastIndex = 0;
+  const artists = cheapest();
+  let out = '', last = 0, drawn = 0, who = null, m;
+  while ((m = re.exec(text))) {
+    const desc = m[1].trim();
+    let svg = null;
+    for (const a of artists) {
+      route(id, '✏️ ' + aiName(a) + ' is drawing the diagram' + (a === 'gemini' ? ' (free)…' : '…'));
+      try {
+        const r = await ai.ask(a, store, Object.assign({}, ctx, { tier: 't0', cap: 4000, effort: 'low', purpose: 'draw diagram' }), P.artist[SUBJECT],
+          [{ role: 'user', parts: [{ text: 'The question: ' + question + '\n\nDraw this diagram:\n' + desc }] }], call);
+        const x = r.text.indexOf('<svg'), y = r.text.lastIndexOf('</svg>');
+        if (x >= 0 && y > x) { svg = r.text.slice(x, y + 6); who = a; break; }
+      } catch (e) {
+        if (e instanceof ai.Cancelled) throw e;
+      }
+    }
+    out += text.slice(last, m.index);
+    if (svg) { out += '```svg\n' + svg + '\n```'; drawn++; } else out += '> 🖼️ **Diagram to draw:** ' + desc.replace(/\n/g, ' ');
+    last = re.lastIndex;
+    onText(out + text.slice(last));
+  }
+  out += text.slice(last);
+  if (drawn) steps.push(aiName(who) + ' drew ' + (drawn === 1 ? 'the diagram' : drawn + ' diagrams'));
+  return out;
+}
+
+function finish(chat, reply, call) {
+  if (reply && Object.keys(reply).length) { reply.time = Date.now(); chat.messages.push(reply); }
+  chat.time = Date.now();
+  chats.save(chat);
+  if (current === call) current = null;
+  js('App.onDone(' + q(chat.id) + ',' + q(chats.toScreen(chat)) + ')');
+}
+
+/** Answers the newest message: easy → small model, medium → Sonnet / Sol, hard → Opus / Astra, checked by a second AI. */
+async function answer(chat) {
+  const id = chat.id;
+  const call = ai.newCall();
+  current = call;
+  const u = lastUser(chat);
+  const level = levelOf(chat);
+  const boost = u.boost || 0;
+  const size = Math.min(3, (level === router.EASY ? 0 : level === router.MEDIUM ? 2 : 3) + boost);
+  const verify = store.get('verify') === 'on' && level !== router.EASY;
+  let order = store.order(level);
+  if (boost > 0) order = ['claude', 'openai'].filter((a) => order.includes(a)).concat(order.filter((a) => !paid(a)));
+  if (!store.paidAllowed()) {
+    if (!store.has('gemini')) {
+      js('App.onStart(' + q(id) + ')');
+      return finish(chat, { role: 'model', error: true, text: "Today's spending limit for Claude and ChatGPT ($" + store.get('budget') + ') is used up, so nothing was sent. It resets tomorrow. Raise the limit in Settings, or add a free Gemini key.' }, call);
+    }
+    toast("Today's paid limit is used up — the free Gemini key is answering.");
+    order = ['gemini'];
+  }
+  js('App.onStart(' + q(id) + ')');
+  if (order.length) route(id, (level === router.EASY ? 'Easy doubt' : level === router.HARD ? 'Hard problem' : 'Problem') + ' → ' + aiName(order[0]) + ' is solving it…');
+  let partial = '', lastPush = 0, reply = {};
+  const onText = (soFar) => {
+    partial = soFar;
+    const now = Date.now();
+    if (now - lastPush > 90) { lastPush = now; js('App.onDelta(' + q(id) + ',' + q(soFar) + ')'); }
+  };
+  const notes = [];
+  try {
+    const steps = [];
+    if (order.length && paid(order[0])) await readPhoto(chat, call, id, steps);
+    let question = u.text || '';
+    if (u.read) question += '\n' + u.read;
+    for (let i = 0; i < order.length; i++) {
+      const who = order[i];
+      const share = paid(who) && cheapest().length > 0;
+      const conv = contents(chat, paid(who));
+      const sys = teacher(store.get('lang'), share);
+      if (i > 0 || steps.length) route(id, aiName(who) + ' is solving it…');
+      const ctx = { tier: 't' + size, cap: level === router.EASY ? 4000 : level === router.HARD ? 10000 : 7000, effort: saver.effort(size),
+        purpose: levelName(level) + (boost ? ' (try again)' : ''), spent: [0] };
+      try {
+        let r = await ai.ask(who, store, ctx, sys, conv, call, onText);
+        if (r.text.includes('got cut off')) r = await ai.ask(who, store, Object.assign({}, ctx, { cap: 16000 }), sys, conv, call, onText);
+        let checked = '';
+        if (verify && r.text.length >= 200 && r.text.includes('Board answer')) {
+          const dc = await doubleCheck(who, size, sys, conv, r, call, onText, id, ctx);
+          if (dc) { r = dc.r; checked = dc.tag; }
+        }
+        if (share) r = Object.assign({}, r, { text: await drawDiagrams(r.text, question, call, onText, id, steps, ctx) });
+        reply = { role: 'model', text: r.text, model: r.model, ai: r.ai, level: levelName(level) };
+        if (ctx.spent[0] > 0) reply.cost = Math.round(ctx.spent[0] * 1e5) / 1e5;
+        if (checked) reply.checked = checked;
+        if (notes.length) reply.note = notes.join(' ');
+        if (steps.length) reply.steps = steps;
+        break;
+      } catch (e) {
+        if (e instanceof ai.Cancelled) throw e;
+        const why = ai.friendly(who, e);
+        if (i === order.length - 1 || partial || call.cancelled) {
+          reply = { role: 'model', error: true, ai: who, text: call.cancelled ? 'Stopped.' : (notes.length ? notes.join(' ') + '\n' : '') + aiName(who) + ': ' + why };
+          break;
+        }
+        notes.push(aiName(who) + ' could not answer (' + why + '), so ' + aiName(order[i + 1]) + ' answered.');
+        route(id, aiName(who) + ' could not answer → ' + aiName(order[i + 1]) + ' is solving it…');
+      }
+    }
+  } catch (e) {
+    reply = e instanceof ai.Cancelled || call.cancelled
+      ? (partial ? { role: 'model', text: partial + '\n\n*(Stopped)*' } : {})
+      : { role: 'model', error: true, text: ai.friendly('gemini', e) };
+  }
+  finish(chat, reply, call);
+}
+
+// ------------------------------------------------------------------ the bridge used by app.js (window.PA)
+
+const bridge = {
+  init() {
+    const st = {};
+    for (const n of ['lang', 'theme', 'size', 'ai', 'easy', 'medium', 'hard', 'verify', 'vlang', 'budget']) st[n] = store.get(n);
+    return JSON.stringify({ hasKey: store.ready(), hasGemini: store.has('gemini'), hasClaude: store.has('claude'), hasOpenai: store.has('openai'), settings: st });
+  },
+  usageInfo() { return store.usage(); },
+  setDark(dark) { if (win) win.setBackgroundColor(dark ? '#11121A' : '#F4F5FB'); },
+  setSetting(n, v) { store.set(n, v); },
+  getKeyInfo() {
+    return JSON.stringify({ hasKey: store.has('gemini'), masked: Store.mask(store.key()), hasClaude: store.has('claude'), maskedClaude: Store.mask(store.claudeKey()),
+      hasOpenai: store.has('openai'), maskedOpenai: Store.mask(store.openaiKey()), ready: store.ready(), version: app.getVersion() + ' for Windows' });
+  },
+  saveKey(which, k) {
+    store.setKey(which, k);
+    const have = store.keyed();
+    if (have.length >= 2) store.set('ai', 'auto'); else if (have.length === 1) store.set('ai', have[0]);
+  },
+  pasteKey() { return Store.clean(clipboard.readText()); },
+  testKey(which, k) {
+    const w = which === 'claude' || which === 'openai' ? which : 'gemini';
+    const key = Store.clean(k) || (w === 'claude' ? store.claudeKey() : w === 'openai' ? store.openaiKey() : store.key());
+    const cb = 'App.onKeyTest(' + q(w) + ',';
+    if (!key) { js(cb + 'false,' + q('Paste a key first.') + ')'); return; }
+    ai.test(w, store, key).then((m) => js(cb + 'true,' + q('The key works ✓ (AI model: ' + m + '). Now tap Save.') + ')'))
+      .catch((e) => js(cb + 'false,' + q(ai.friendly(w, e)) + ')'));
+  },
+  setNextLevel(lv) { nextLevel = /^(easy|medium|hard)$/.test(lv || '') ? lv : ''; },
+  send(chatId, text) {
+    if (current) return false;
+    if (!store.ready()) {
+      toast(store.keyCount() === 0 ? 'Add a Claude, ChatGPT or Gemini key in Settings first.' : 'Add your ' + aiName(store.get('ai')) + ' key in Settings, or pick Auto there.');
+      return false;
+    }
+    let chat = Chats.validId(chatId) ? chats.load(chatId) : null;
+    if (!chat) chat = chats.create();
+    const t = String(text || '').trim().slice(0, 8000);
+    const m = { role: 'user', text: t, time: Date.now() };
+    if (nextLevel) m.hard = nextLevel;
+    nextLevel = '';
+    if (pending) {
+      const name = 'p' + Date.now() + '.jpg';
+      const dir = chats.imageDir(chat.id);
+      fs.writeFileSync(path.join(dir, name), pending.photo);
+      fs.writeFileSync(path.join(dir, name.replace('.jpg', '_t.jpg')), pending.thumb);
+      m.img = name;
+      pending = null;
+    }
+    if (!t && !m.img) return false;
+    chat.messages.push(m);
+    if (!chat.title) chat.title = t ? Chats.title(t) : 'Photo question';
+    chat.time = Date.now();
+    chats.save(chat);
+    js('App.onChat(' + q(chats.toScreen(chat)) + ')');
+    setImmediate(() => answer(chat));
+    return true;
+  },
+  retry(chatId) {
+    if (current) return;
+    const chat = chats.load(chatId);
+    if (!chat) return;
+    while (chat.messages.length && chat.messages[chat.messages.length - 1].role === 'model') chat.messages.pop();
+    if (!chat.messages.length) return;
+    const u = lastUser(chat);
+    u.boost = Math.min(2, (u.boost || 0) + 1);
+    chats.save(chat);
+    js('App.onChat(' + q(chats.toScreen(chat)) + ')');
+    setImmediate(() => answer(chat));
+  },
+  stop() { if (current) current.cancel(); },
+  openChat(id) { const c = chats.load(id); return c ? chats.toScreen(c) : null; },
+  listChats() { return chats.list(); },
+  deleteChat(id) { chats.delete(id); },
+  deleteAll() { chats.deleteAll(); },
+  attach(source) {
+    if (source === 'camera') {
+      toast('Take a screenshot with Windows + Shift + S, then press Ctrl + V here.');
+      return;
+    }
+    dialog.showOpenDialog(win, { title: 'Choose a photo of the question', properties: ['openFile'],
+      filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'] }] })
+      .then((r) => { if (!r.canceled && r.filePaths[0]) attachImage(nativeImage.createFromPath(r.filePaths[0])); });
+  },
+  attachData(dataUrl) { attachImage(nativeImage.createFromDataURL(String(dataUrl || ''))); },
+  clearAttach() { pending = null; },
+  voiceStart() { return 'google'; },
+  voice() {
+    js('App.onVoiceEnd()');
+    toast('Click in the typing box and press Windows + H to type by voice (Windows voice typing).');
+  },
+  voiceStop() {}, voiceCancel() {},
+  viewPhoto(chatId, index) {
+    const c = chats.load(chatId);
+    const m = c && c.messages[index];
+    const names = m ? Chats.imgs(m) : [];
+    const f = names.length && chats.image(chatId, names[0]);
+    if (f) shell.openPath(f);
+  },
+  copy(text) { clipboard.writeText(String(text || '')); },
+  share(text) { clipboard.writeText(String(text || '')); toast('Answer copied — paste it anywhere with Ctrl + V.'); },
+  openUrl(url) { if (/^https:\/\//.test(url || '')) shell.openExternal(url); }
+};
+
+ipcMain.on('pa', (e, name, args) => {
+  const fn = bridge[name];
+  try { e.returnValue = fn ? (fn.apply(null, args || []) ?? null) : null; } catch (err) { e.returnValue = null; toast(err.message); }
+});
+
+// ------------------------------------------------------------------ window
+
+function createWindow() {
+  const dark = store.get('theme') === 'dark';
+  win = new BrowserWindow({
+    width: 1000, height: 820, minWidth: 380, minHeight: 560, title: APP,
+    backgroundColor: dark ? '#11121A' : '#F4F5FB', autoHideMenuBar: true, icon: path.join(__dirname, 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, spellcheck: true }
+  });
+  Menu.setApplicationMenu(null);
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) { e.preventDefault(); if (/^https:\/\//.test(url)) shell.openExternal(url); } });
+  win.webContents.on('did-finish-load', () => { pageReady = true; for (const c of queued.splice(0)) js(c); });
+  win.webContents.on('before-input-event', (e, input) => {
+    if (input.type === 'keyDown' && input.key === 'Escape') js('App.back()');
+  });
+  win.on('closed', () => { win = null; if (current) current.cancel(); });
+  win.loadFile(path.join(__dirname, 'web', 'index.html'));
+}
+
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.whenReady().then(() => {
+  app.setAppUserModelId('com.shivarghya.physics.desktop');
+  const dir = app.getPath('userData');
+  store = new Store(dir, safeStorage);
+  chats = new Chats(dir);
+  createWindow();
+});
+app.on('window-all-closed', () => app.quit());

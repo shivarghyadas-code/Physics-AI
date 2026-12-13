@@ -1,0 +1,32 @@
+{
+  "name": "physics-ai",
+  "productName": "Physics AI",
+  "version": "1.0.0",
+  "description": "Physics AI — your private physics doubt solver for WBCHSE Class 11-12, JEE and beyond",
+  "author": "Shivarghya Das",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "node prepare.js && electron .",
+    "dist": "node prepare.js && electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.shivarghya.physics.desktop",
+    "productName": "Physics AI",
+    "files": ["main.js", "preload.js", "core/**", "web/**", "prompts.json", "icon.png", "package.json"],
+    "directories": { "output": "dist" },
+    "win": { "target": "nsis", "icon": "icon.png" },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Physics AI",
+      "artifactName": "Physics-AI-Setup.exe"
+    }
+  }
+}
