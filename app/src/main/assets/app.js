@@ -265,7 +265,8 @@
   const FOLLOW = {
     again: 'I still didn\'t understand. Explain it again in a different, simpler way — use a new example or a picture.',
     deeper: 'Explain it in more detail, step by step from the basics.',
-    short: 'Make it shorter: just the key idea and the board answer.'
+    short: 'Make it shorter: just the key idea and the board answer.',
+    pictures: 'Explain with pictures: teach it to me from zero, as if I know nothing about it, with simple pictures step by step.'
   };
   function addActs(wrap, m, index) {
     const a = wrap.querySelector('.acts'); a.innerHTML = '';
@@ -273,6 +274,7 @@
     const isLast = index === S.msgs.length - 1;
     if (isLast && !S.busy && !m.error) {
       add('🤔 Still not clear', () => send(FOLLOW.again), 'other');
+      add('🖼️ Explain with pictures', () => send(FOLLOW.pictures), 'other');
       add('🔍 More detail', () => send(FOLLOW.deeper));
       add('✂️ Shorter', () => send(FOLLOW.short));
     }

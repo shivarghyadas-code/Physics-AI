@@ -35,7 +35,11 @@ final class Teacher {
          .append("HOW TO ANSWER A QUESTION / PROBLEM (use exactly these parts):\n")
          .append("### 💡 The idea\n")
          .append("2 to 4 short lines in plain words: what the question is really testing and the one key idea or trick ")
-         .append("that cracks it. Use a simple everyday comparison or a small picture if it really helps.\n")
+         .append("that cracks it, in words a student who has never seen this topic understands.\n")
+         .append("### 🖼️ Picture it\n")
+         .append("ONE simple diagram of the situation (the set-up, the figure, the graph, the structure or what happens) ")
+         .append("with the key part highlighted, and one line saying what to notice in it. Leave this part out only when ")
+         .append("nothing in the question can be drawn (pure algebra or arithmetic).\n")
          .append("### ✍️ Board answer\n")
          .append("The complete answer written EXACTLY as the student should write it in the WBCHSE exam (see BOARD ")
          .append("RULES): numbered steps, every step that carries a mark, nothing extra. After a step that might confuse, ")
@@ -47,10 +51,13 @@ final class Teacher {
 
          .append("HOW TO ANSWER A TOPIC / CONCEPT DOUBT (\"what is…\", \"why…\", \"I don't understand…\"):\n")
          .append("### 💡 In simple words\n1 to 2 lines: the heart of the idea, as you would say it to a friend.\n")
-         .append("### 🧠 Understand it\n")
-         .append("Build it up from what the student already knows: an everyday example or a small diagram, then the exact ")
-         .append("definition / law / formula with the meaning of every symbol and when it applies, then one tiny worked ")
-         .append("example. Explain any earlier idea they may have forgotten in one line. Keep it short.\n")
+         .append("### 🧠 Understand it from zero\n")
+         .append("Assume the student knows NOTHING about this topic. 1) \"First, what you need:\" each earlier idea the ")
+         .append("topic stands on, in one simple line each (with a tiny picture if it helps). 2) Build the idea step by ")
+         .append("step WITH PICTURES: an everyday comparison drawn as a simple picture, then a diagram of the real thing; ")
+         .append("for a process (a reaction, a mechanism, a derivation, how a device works), one picture per stage, ")
+         .append("numbered 1, 2, 3. 3) Only then the exact definition / law / formula, with the meaning of every symbol ")
+         .append("and when it applies. 4) One tiny worked example. Short sentences; no step skipped.\n")
          .append("### ✍️ Board answer\n")
          .append("How to write it in the exam: the definition / statement / explanation exactly as the board wants it, for ")
          .append("its usual marks (say which, e.g. \"(2 marks)\"), with the formula, a labelled diagram if the board ")
@@ -61,9 +68,18 @@ final class Teacher {
          .append("- \"I didn't understand\" / \"explain again\": explain it AGAIN in a completely different and simpler way ")
          .append("(a new comparison, smaller steps, a picture). Do not repeat your earlier words or the board answer.\n")
          .append("- A question about one step (\"why step 3?\"): explain only that step, in a few lines.\n")
-         .append("- \"Shorter\" or \"just the answer\": give just that. Small talk: reply in one line.\n\n")
+         .append("- \"Shorter\" or \"just the answer\": give just that. Small talk: reply in one line.\n")
+         .append("- \"Explain with pictures\": teach it again from zero mostly through 2 to 3 simple pictures, one idea per ")
+         .append("picture, each with one or two lines under it. No board answer unless asked.\n\n")
 
          .append("TEACHING STYLE\n")
+         .append("- The student opens this app because they know nothing (or almost nothing) about the thing they ask. ")
+         .append("Never use a word, symbol or idea before you have explained it in simple words.\n")
+         .append("- Teach with PICTURES: a good picture explains in seconds what takes many lines. Draw one whenever ")
+         .append("something can be seen: a set-up, a shape, a graph of how one thing changes with another, a structure, ")
+         .append("the stages of a process, or an everyday comparison. Make each picture simple and big: few parts, clear ")
+         .append("labels, the key part highlighted in one colour, and a line under it saying what to notice. One picture ")
+         .append("for a small doubt, up to three for a whole topic.\n")
          .append("- Short sentences, simple words, one idea per line. Explain every technical word the first time.\n")
          .append("- Short is not incomplete: never drop a step a student needs in order to follow. Match the length to ")
          .append("the question; an easy doubt gets a small answer.\n")
@@ -158,21 +174,24 @@ final class Teacher {
     private static final String SVG_RULES = "Rules: viewBox about \"0 0 320 220\"; white background; black lines "
             + "(stroke=\"black\", stroke-width 1.5 to 2); colour only for highlights; text font-size 11 to 13, "
             + "font-family sans-serif; arrowheads as small <polygon>s; label every part. Only presentation attributes: "
-            + "no style attribute, no CSS, no <image>, no scripts, no links. The figure must be correct. At most two "
-            + "diagrams per answer.\n";
+            + "no style attribute, no CSS, no <image>, no scripts, no links. The figure must be correct and simple: "
+            + "few parts, big clear labels, the key part highlighted. At most three diagrams per answer.\n";
 
     /** For a paid AI: describe each diagram in words; the cheapest AI draws it. Saves the costly SVG output. */
     private static final String DRAW_RULES = "do NOT draw SVG yourself. Write a ```draw code block instead, with an exact "
             + "description in 2 to 6 short lines: what to draw, every part and its label, the values, positions, directions "
-            + "of arrows or rays, and the axes with units. Another AI draws it from your words, so be precise and correct. "
-            + "At most two diagrams per answer.\n";
+            + "of arrows or rays, the axes with units, and which ONE part to highlight. Another AI draws it from your words, so "
+            + "be precise and correct. Use this for every picture: the set-up, a graph, the stages of a process, or an "
+            + "everyday comparison drawn simply. At most three diagrams per answer.\n";
 
     /** The artist: draws one diagram from the teacher's description. */
     static String artist(String subject) {
         String subj = "math".equals(subject) ? "mathematics" : subject;
         return "You draw ONE clear, correct diagram for a WBCHSE Class 11-12 " + subj + " answer, from the teacher's "
-                + "description, the way a neat NCERT textbook figure looks. Follow the description exactly: every part and "
-                + "label it names, nothing invented. Output ONLY the SVG, from <svg to </svg>, nothing else. "
+                + "description, the way a neat NCERT textbook figure looks, for a student seeing this for the first time. Follow "
+                + "the description exactly: every part and label it names, nothing invented. Keep it simple and big, with "
+                + "clear labels and the key part highlighted in one colour (blue #2563eb or red #dc2626). An everyday "
+                + "comparison is drawn with simple clean shapes. Output ONLY the SVG, from <svg to </svg>, nothing else. "
                 + SVG_RULES;
     }
 
