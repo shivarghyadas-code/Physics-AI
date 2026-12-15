@@ -93,6 +93,7 @@ class Store {
     a.n += 1; a.cost += c; m[ai] = a;
     this.p['use_' + month] = m;
     if (ctx && ctx.spent) ctx.spent[0] += c;
+    if (ctx && ctx.bill) ctx.bill.push({ ai, model: model || '', what: ctx.purpose || '', usd: c, tok: (t || [0, 0, 0, 0]).slice(0, 4) });
     if (ai !== 'gemini') {
       const log = this.p.uselog || [];
       log.push({ at: Date.now(), ai, model: model || '', cost: c, ok: finished !== false });
@@ -110,8 +111,23 @@ class Store {
     const m = Object.assign({}, this.p['use_' + now.toISOString().slice(0, 7).replace('-', '')] || {});
     m.month = now.toLocaleString('en', { month: 'long', year: 'numeric' });
     m.today = this.todaySpent();
+    m.inr = this.inr();
     return JSON.stringify(m);
   }
+  /** Rupees per US dollar: today's market rate, fetched at most every 6 hours, else the last one. */
+  inr() { const r = parseFloat(this.p.inr); return r > 40 ? r : 93; }
+  async refreshRate() {
+    if (Date.now() - (this.p.inr_at || 0) < 6 * 3600e3) return;
+    for (const u of ['https://open.er-api.com/v6/latest/USD', 'https://api.frankfurter.app/latest?from=USD&to=INR']) {
+      try {
+        const res = await fetch(u, { signal: AbortSignal.timeout(10000) });
+        if (res.status !== 200) continue;
+        const r = (await res.json()).rates.INR;
+        if (r > 40 && r < 300) { this.p.inr = r; this.p.inr_at = Date.now(); this.save(); return; }
+      } catch (e) { /* the next source; the last rate stays */ }
+    }
+  }
+  rupees(usd) { const r = usd * this.inr(); return r >= 100 ? '₹' + Math.round(r) : '₹' + r.toFixed(2); }
   budget() { const b = this.get('budget'); if (b === 'off') return -1; const n = parseFloat(b); return isNaN(n) ? 0.25 : n; }
   paidAllowed() { const b = this.budget(); return b < 0 || this.todaySpent() < b; }
 }

@@ -11,7 +11,7 @@
     chatId: '', msgs: [], attached: false, busy: false, nextLv: '',
     settings: { lang: 'en', theme: 'light', size: 'm', ai: 'auto', easy: 'gemini', medium: 'claude', hard: 'claude', verify: 'on', vlang: 'auto', budget: '0.25' },
     hasKey: false, keys: { claude: false, openai: false, gemini: false },
-    liveEl: null, liveText: '', raf: 0
+    liveEl: null, liveText: '', raf: 0, inr: 93
   };
   const NAMES = { claude: 'Claude', openai: 'ChatGPT', gemini: 'Gemini' };
 
@@ -33,9 +33,30 @@
     if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
   }
-  function money(x) {
-    if (!(x > 0)) return '$0';
-    return x < 0.01 ? '$' + x.toFixed(4) : x < 1 ? '$' + x.toFixed(3) : '$' + x.toFixed(2);
+  /** USD → rupees (the AI companies bill in dollars). rate: the rate saved with an answer, else today's. */
+  function money(x, rate) {
+    const r = (x > 0 ? x : 0) * (rate || S.inr || 93);
+    if (r === 0) return '₹0';
+    return r < 0.1 ? '₹' + r.toFixed(3) : r < 100 ? '₹' + r.toFixed(2) : '₹' + Math.round(r).toLocaleString('en-IN');
+  }
+  function dollars(x) { return '$' + (x > 0 ? (x < 0.1 ? x.toFixed(5) : x.toFixed(3)) : '0'); }
+  const WHAT = { easy: 'answer (easy)', medium: 'answer (medium)', hard: 'answer (hard)', check: 'checking', 'rewrite after check': 'rewrite after check',
+    'draw diagram': 'drawing the diagram', 'read photo': 'reading the photo' };
+  function modelName(ai, model) {
+    const m = String(model || '');
+    const f = (m.match(/claude-([a-z]+)/) || [])[1] || (m.match(/^gpt-[0-9.]+-([a-z]+)/) || [])[1];
+    return (ai === 'claude' ? 'Claude' : ai === 'openai' ? 'ChatGPT' : 'Gemini') + (f ? ' ' + f.charAt(0).toUpperCase() + f.slice(1) : '');
+  }
+  /** Exactly what one answer cost: every request it made, with the tokens the AI reported. */
+  function billHtml(m) {
+    const rows = (m.bill || []).map((b) => {
+      const t = b.tok || [0, 0, 0, 0];
+      const tok = (t[0] + t[1] + t[2]).toLocaleString('en-IN') + ' in' + (t[1] ? ' (' + t[1].toLocaleString('en-IN') + ' cached)' : '') + ' + ' + (t[3] || 0).toLocaleString('en-IN') + ' out';
+      const w = String(b.what || '').replace(/ \(try again\)$/, '');
+      return '<li>' + esc(modelName(b.ai, b.model)) + ' · ' + esc(WHAT[w] || w || 'answer') + ': <b>' + (b.ai === 'gemini' ? 'free' : money(b.usd, m.inr)) + '</b> <span>' + tok + ' tokens</span></li>';
+    });
+    return '<div class="bill" hidden><ul>' + rows.join('') + '</ul><p>Total: <b>' + money(m.cost, m.inr) + '</b> (' + dollars(m.cost) + ' at $1 = ₹'
+      + (m.inr || S.inr || 93).toFixed(2) + '). Worked out from the tokens each AI reported and its official price.</p></div>';
   }
   function draw(md, partial) {
     // a diagram described by the solver and not drawn yet
@@ -142,6 +163,9 @@
         + '. A follow-up ("I didn\'t understand") stays with the same teacher. ↻ Try again uses a stronger model.'
         : 'Add two or more keys and the app picks the right AI for each question. With one key, that AI answers.')
       : 'Only ' + NAMES[S.settings.ai] + ' answers.';
+    $$('.seg[data-setting="budget"] button').forEach((b) => {
+      if (b.dataset.v !== 'off') b.textContent = money(parseFloat(b.dataset.v)).replace(/\.\d+$/, '') + ' / day';
+    });
     $$('.seg[data-setting]').forEach((seg) => {
       const v = S.settings[seg.dataset.setting];
       seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
@@ -159,11 +183,13 @@
   function useUi() {
     let u = {};
     try { u = JSON.parse(call('usageInfo') || '{}'); } catch (e) { u = {}; }
+    if (u.inr > 40) S.inr = u.inr;
     const rows = [['claude', 'Claude'], ['openai', 'ChatGPT'], ['gemini', 'Gemini']].filter(([k]) => u[k] && u[k].n)
       .map(([k, n]) => '<li>' + n + ': ' + (k === 'gemini' ? 'free' : money(u[k].cost)) + ' · ' + u[k].n + ' requests</li>');
     const total = (u.claude ? u.claude.cost || 0 : 0) + (u.openai ? u.openai.cost || 0 : 0);
     $('#useInfo').innerHTML = rows.length
-      ? '<p><b>Today: ' + money(u.today || 0) + '</b> · ' + esc(u.month || 'This month') + ': ' + money(total) + '</p><ul>' + rows.join('') + '</ul>'
+      ? '<p><b>Today: ' + money(u.today || 0) + '</b> · ' + esc(u.month || 'This month') + ': <b>' + money(total) + '</b></p><ul>' + rows.join('') + '</ul>'
+        + '<p class="small">In this app, at today\'s rate $1 = ₹' + (S.inr || 93).toFixed(2) + '. Tap the ₹ amount on any answer to see exactly what it cost.</p>'
       : '<p class="small">Nothing spent yet this month.</p>';
   }
   function openSettings() {
@@ -207,7 +233,8 @@
     const who = aiLabel(m);
     if (!who) return '';
     const lv = { easy: 'easy', medium: 'medium', hard: 'hard' }[m.level] || '';
-    const cost = m.error ? '' : m.ai === 'gemini' ? ' · free' : m.cost > 0 ? ' · ' + money(m.cost) : '';
+    const paid = (m.bill || []).some((b) => b.ai !== 'gemini');
+    const cost = m.error ? '' : !paid && !(m.cost > 0) ? (m.ai ? ' · free' : '') : ' · <button class="cost" title="See exactly what this answer cost">' + money(m.cost, m.inr) + ' ▾</button>';
     return '<div class="ai-label ' + esc(m.ai || '') + '"><i></i>' + esc(who) + (lv ? ' · ' + lv : '') + cost + checkWord(m.checked) + '</div>';
   }
 
@@ -224,9 +251,11 @@
       const card = wrap.querySelector('.card');
       if (m.error) card.innerHTML = head(m) + '<p>⚠️ ' + esc(m.text) + '</p>';
       else {
-        card.innerHTML = head(m) + (m.steps && m.steps.length ? '<p class="ai-note">🤝 ' + esc(m.steps.join(' · ')) + '</p>' : '')
+        card.innerHTML = head(m) + (m.bill && m.bill.length ? billHtml(m) : '') + (m.steps && m.steps.length ? '<p class="ai-note">🤝 ' + esc(m.steps.join(' · ')) + '</p>' : '')
           + (m.note ? '<p class="ai-note">' + esc(m.note) + '</p>' : '') + draw(m.text, false);
         decorate(card);
+        const cb = card.querySelector('.ai-label .cost'), bl = card.querySelector('.bill');
+        if (cb && bl) cb.onclick = () => { bl.hidden = !bl.hidden; cb.textContent = money(m.cost, m.inr) + (bl.hidden ? ' ▾' : ' ▴'); };
       }
       addActs(wrap, m, index);
     }
@@ -428,6 +457,7 @@
   function init() {
     const st = JSON.parse(call('init') || '{}');
     Object.assign(S.settings, st.settings || {});
+    if (st.inr > 40) S.inr = st.inr;
     S.hasKey = !!st.hasKey;
     S.keys = { claude: !!st.hasClaude, openai: !!st.hasOpenai, gemini: !!st.hasGemini };
     applyLook();

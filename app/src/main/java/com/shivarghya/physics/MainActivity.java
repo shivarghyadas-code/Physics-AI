@@ -65,6 +65,7 @@ public final class MainActivity extends Activity {
         chats = new Chats(this);
         boolean dark = "dark".equals(store.get("theme"));
         work.execute(this::cleanOldFiles);
+        store.refreshRate();
 
         web = new WebView(this);
         web.setBackgroundColor(dark ? 0xFF11121A : 0xFFF4F5FB);
@@ -521,7 +522,7 @@ public final class MainActivity extends Activity {
             if (store.has("gemini")) free.add("gemini");
             if (free.isEmpty()) {
                 js("App.onStart(" + q(id) + ")");
-                final String msg = "Today's spending limit for Claude and ChatGPT ($" + store.get("budget") + ") is used up, "
+                final String msg = "Today's spending limit for Claude and ChatGPT (" + store.rupees(store.budget()) + ") is used up, "
                         + "so nothing was sent. It resets tomorrow. Raise the limit in Settings, or add a free Gemini key.";
                 work.execute(() -> {
                     try {
@@ -571,7 +572,9 @@ public final class MainActivity extends Activity {
                         String[] r;
                         String checked = "";
                         double cost;
+                        JSONArray bill;
                         store.spent.set(new double[1]);
+                        store.bill.set(new JSONArray());
                         try {
                             store.tier.set("t" + size);
                             store.cap.set(level == Router.EASY ? 4000 : level == Router.HARD ? 10000 : 7000);
@@ -596,6 +599,8 @@ public final class MainActivity extends Activity {
                         } finally {
                             double[] sp = store.spent.get();
                             cost = sp == null ? 0 : sp[0];
+                            bill = store.bill.get();
+                            store.bill.remove();
                             store.tier.remove();
                             store.cap.remove();
                             store.effort.remove();
@@ -604,7 +609,8 @@ public final class MainActivity extends Activity {
                         }
                         reply.put("role", "model").put("text", r[0]).put("model", r[1]).put("ai", r[2])
                              .put("level", levelName(level));
-                        if (cost > 0) reply.put("cost", Math.round(cost * 1e5) / 1e5);
+                        reply.put("cost", Math.round(cost * 1e7) / 1e7).put("inr", store.inr());
+                        if (bill != null && bill.length() > 0) reply.put("bill", bill);
                         if (!checked.isEmpty()) reply.put("checked", checked);
                         if (notes.length() > 0) reply.put("note", notes.toString());
                         if (!steps.isEmpty()) reply.put("steps", new JSONArray(steps));
@@ -723,7 +729,7 @@ public final class MainActivity extends Activity {
                 for (String n : new String[]{"lang", "theme", "size", "ai", "easy", "medium", "hard", "verify", "vlang", "budget"}) {
                     st.put(n, store.get(n));
                 }
-                return new JSONObject().put("hasKey", store.ready()).put("hasGemini", store.hasKey())
+                return new JSONObject().put("hasKey", store.ready()).put("hasGemini", store.hasKey()).put("inr", store.inr())
                         .put("hasClaude", store.has("claude")).put("hasOpenai", store.has("openai"))
                         .put("settings", st).toString();
             } catch (JSONException e) {

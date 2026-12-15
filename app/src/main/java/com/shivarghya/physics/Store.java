@@ -88,6 +88,8 @@ final class Store {
     final ThreadLocal<String> effort = new ThreadLocal<>();
     final ThreadLocal<double[]> spent = new ThreadLocal<>();
     final ThreadLocal<String> purpose = new ThreadLocal<>();
+    /** Per answer: every request it made, with its exact tokens and cost, for the bill under the answer. */
+    final ThreadLocal<org.json.JSONArray> bill = new ThreadLocal<>();
     /** Set when ChatGPT refused the thinking-effort setting: not sent again. */
     volatile Boolean noEffort;
 
@@ -149,6 +151,14 @@ final class Store {
         } catch (org.json.JSONException ignored) { }
         double[] sp = spent.get();
         if (sp != null) sp[0] += cost;
+        org.json.JSONArray b = bill.get();
+        if (b != null) {
+            try {
+                b.put(new org.json.JSONObject().put("ai", ai).put("model", model == null ? "" : model)
+                        .put("what", purpose.get() == null ? "" : purpose.get()).put("usd", cost)
+                        .put("tok", new org.json.JSONArray().put(t[0]).put(t[1]).put(t[2]).put(t[3])));
+            } catch (org.json.JSONException ignored) { }
+        }
         if (!"gemini".equals(ai)) {
             try {
                 org.json.JSONArray log = new org.json.JSONArray(p.getString("uselog", "[]"));
@@ -162,6 +172,38 @@ final class Store {
         return cost;
     }
 
+    /** Rupees per US dollar: today's market rate, fetched at most every 6 hours (needs internet), else the last one. */
+    double inr() {
+        try { return Double.parseDouble(p.getString("inr", "93.0")); } catch (NumberFormatException e) { return 93.0; }
+    }
+
+    void refreshRate() {
+        if (System.currentTimeMillis() - p.getLong("inr_at", 0) < 6 * 3600_000L) return;
+        new Thread(() -> {
+            for (String u : new String[]{"https://open.er-api.com/v6/latest/USD", "https://api.frankfurter.app/latest?from=USD&to=INR"}) {
+                try {
+                    java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
+                    c.setConnectTimeout(10000);
+                    c.setReadTimeout(10000);
+                    if (c.getResponseCode() != 200) continue;
+                    double r = new org.json.JSONObject(Gemini.read(c.getInputStream())).getJSONObject("rates").getDouble("INR");
+                    if (r > 40 && r < 300) {
+                        p.edit().putString("inr", String.valueOf(r)).putLong("inr_at", System.currentTimeMillis()).apply();
+                        return;
+                    }
+                } catch (Exception ignored) {
+                    // try the next source; the last rate stays
+                }
+            }
+        }, "inr-rate").start();
+    }
+
+    /** USD as rupees for messages, e.g. "₹23". */
+    String rupees(double usd) {
+        double r = usd * inr();
+        return r >= 100 ? "₹" + Math.round(r) : String.format(java.util.Locale.US, "₹%.2f", r);
+    }
+
     /** This month's spending per AI, and today's. */
     synchronized String usage() {
         java.util.Date now = new java.util.Date();
@@ -169,7 +211,7 @@ final class Store {
         try {
             org.json.JSONObject m = new org.json.JSONObject(p.getString(key, "{}"));
             m.put("month", new java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale.ENGLISH).format(now));
-            m.put("today", todaySpent());
+            m.put("today", todaySpent()).put("inr", inr());
             return m.toString();
         } catch (org.json.JSONException e) {
             return "{}";

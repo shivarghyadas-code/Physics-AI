@@ -420,3 +420,10 @@ html.dark .bk-card { background: #171a33; color: #9fa8ff; border-color: #7c86ff;
 .md .why { color: var(--muted); font-size: .9em; font-style: italic; }
 .msg.ai .acts button.other { color: var(--brand); border-color: var(--brand); font-weight: 600; }
 #modes { justify-content: flex-start; }
+
+/* What an answer cost */
+.ai-label .cost { border: 0; background: none; color: inherit; font: inherit; font-weight: 700; padding: 0 2px; cursor: pointer; text-decoration: underline dotted; }
+.bill { font-size: .8em; background: var(--brand-soft); border-radius: 10px; padding: 6px 10px; margin: 4px 0 10px; }
+.bill ul { margin: 2px 0; padding-left: 18px; }
+.bill li span { color: var(--muted); }
+.bill p { margin: 4px 0 2px; color: var(--muted); }

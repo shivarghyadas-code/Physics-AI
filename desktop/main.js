@@ -4,7 +4,7 @@
  * same three AIs: the app judges how hard each question is and gives it to the right AI; free Gemini reads photos,
  * draws diagrams and checks answers; Claude or ChatGPT only think and write.
  */
-const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, nativeImage, safeStorage, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, nativeImage, safeStorage, Menu, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const ai = require('./core/ai');
@@ -12,6 +12,7 @@ const saver = require('./core/saver');
 const router = require('./core/router');
 const Store = require('./core/store');
 const Chats = require('./core/chats');
+const listen = require('./core/listen');
 const P = require('./prompts.json');
 
 const SUBJECT = 'physics';
@@ -246,7 +247,7 @@ async function answer(chat) {
   if (!store.paidAllowed()) {
     if (!store.has('gemini')) {
       js('App.onStart(' + q(id) + ')');
-      return finish(chat, { role: 'model', error: true, text: "Today's spending limit for Claude and ChatGPT ($" + store.get('budget') + ') is used up, so nothing was sent. It resets tomorrow. Raise the limit in Settings, or add a free Gemini key.' }, call);
+      return finish(chat, { role: 'model', error: true, text: "Today's spending limit for Claude and ChatGPT (" + store.rupees(store.budget()) + ') is used up, so nothing was sent. It resets tomorrow. Raise the limit in Settings, or add a free Gemini key.' }, call);
     }
     toast("Today's paid limit is used up — the free Gemini key is answering.");
     order = ['gemini'];
@@ -272,7 +273,7 @@ async function answer(chat) {
       const sys = teacher(store.get('lang'), share);
       if (i > 0 || steps.length) route(id, aiName(who) + ' is solving it…');
       const ctx = { tier: 't' + size, cap: level === router.EASY ? 4000 : level === router.HARD ? 10000 : 7000, effort: saver.effort(size),
-        purpose: levelName(level) + (boost ? ' (try again)' : ''), spent: [0] };
+        purpose: levelName(level) + (boost ? ' (try again)' : ''), spent: [0], bill: [] };
       try {
         let r = await ai.ask(who, store, ctx, sys, conv, call, onText);
         if (r.text.includes('got cut off')) r = await ai.ask(who, store, Object.assign({}, ctx, { cap: 16000 }), sys, conv, call, onText);
@@ -283,7 +284,9 @@ async function answer(chat) {
         }
         if (share) r = Object.assign({}, r, { text: await drawDiagrams(r.text, question, call, onText, id, steps, ctx) });
         reply = { role: 'model', text: r.text, model: r.model, ai: r.ai, level: levelName(level) };
-        if (ctx.spent[0] > 0) reply.cost = Math.round(ctx.spent[0] * 1e5) / 1e5;
+        reply.cost = Math.round(ctx.spent[0] * 1e7) / 1e7;
+        reply.inr = store.inr();
+        if (ctx.bill.length) reply.bill = ctx.bill;
         if (checked) reply.checked = checked;
         if (notes.length) reply.note = notes.join(' ');
         if (steps.length) reply.steps = steps;
@@ -313,7 +316,7 @@ const bridge = {
   init() {
     const st = {};
     for (const n of ['lang', 'theme', 'size', 'ai', 'easy', 'medium', 'hard', 'verify', 'vlang', 'budget']) st[n] = store.get(n);
-    return JSON.stringify({ hasKey: store.ready(), hasGemini: store.has('gemini'), hasClaude: store.has('claude'), hasOpenai: store.has('openai'), settings: st });
+    return JSON.stringify({ inr: store.inr(), hasKey: store.ready(), hasGemini: store.has('gemini'), hasClaude: store.has('claude'), hasOpenai: store.has('openai'), settings: st });
   },
   usageInfo() { return store.usage(); },
   setDark(dark) { if (win) win.setBackgroundColor(dark ? '#11121A' : '#F4F5FB'); },
@@ -394,18 +397,23 @@ const bridge = {
   },
   attachData(dataUrl) { attachImage(nativeImage.createFromDataURL(String(dataUrl || ''))); },
   clearAttach() { pending = null; },
-  voiceStart() { return 'google'; },
+  voiceStart() {
+    if (!store.has('gemini') && !store.has('openai')) return 'google';
+    if (win) win.webContents.send('voice', 'start');
+    return 'on';
+  },
   voice() {
     js('App.onVoiceEnd()');
-    toast('Click in the typing box and press Windows + H to type by voice (Windows voice typing).');
+    toast('Voice typing needs a Gemini (free) or ChatGPT key. Add one in ⚙ Settings.');
   },
-  voiceStop() {}, voiceCancel() {},
+  voiceStop() { if (win) win.webContents.send('voice', 'stop'); },
+  voiceCancel() { if (win) win.webContents.send('voice', 'cancel'); },
   viewPhoto(chatId, index) {
     const c = chats.load(chatId);
     const m = c && c.messages[index];
     const names = m ? Chats.imgs(m) : [];
     const f = names.length && chats.image(chatId, names[0]);
-    if (f) shell.openPath(f);
+    if (f && win) win.webContents.send('show-image', 'data:image/jpeg;base64,' + fs.readFileSync(f).toString('base64'));
   },
   copy(text) { clipboard.writeText(String(text || '')); },
   share(text) { clipboard.writeText(String(text || '')); toast('Answer copied — paste it anywhere with Ctrl + V.'); },
@@ -416,6 +424,53 @@ ipcMain.on('pa', (e, name, args) => {
   const fn = bridge[name];
   try { e.returnValue = fn ? (fn.apply(null, args || []) ?? null) : null; } catch (err) { e.returnValue = null; toast(err.message); }
 });
+
+// the app's own voice typing: the screen records, the app writes it down
+let voiceBusy = false;
+ipcMain.on('voice-event', (e, kind, msg) => {
+  if (kind === 'ready') js('App.onVoiceReady()');
+  else js('App.onVoiceErr(' + q(msg || '') + ')');
+});
+ipcMain.on('voice-level', (e, l) => js('App.onVoiceLevel(' + (+l || 0).toFixed(3) + ')'));
+ipcMain.on('voice-wav', async (e, buf) => {
+  if (voiceBusy) return;
+  voiceBusy = true;
+  js('App.onVoiceBusy()');
+  try {
+    const text = await listen.transcribe(store, Buffer.from(buf), store.get('vlang') === 'en', SUBJECT === 'math' ? 'Math' : SUBJECT === 'physics' ? 'Physics' : 'Chemistry');
+    js('App.onVoice(' + q(text) + ')');
+    if (!text) toast("I couldn't make out any words. Try again a little closer to the microphone.");
+  } catch (err) {
+    js('App.onVoiceErr(' + q('Voice typing failed: ' + ai.friendly(store.has('gemini') ? 'gemini' : 'openai', err)) + ')');
+  } finally {
+    voiceBusy = false;
+  }
+});
+ipcMain.on('back', () => js('App.back()'));
+
+/** Right-click: cut, copy, paste (a copied picture goes in as the question's photo), select all, spelling. */
+function contextMenu(e, p) {
+  const t = [];
+  if (p.misspelledWord && p.dictionarySuggestions && p.dictionarySuggestions.length) {
+    for (const w of p.dictionarySuggestions.slice(0, 4)) t.push({ label: w, click: () => win.webContents.replaceMisspelling(w) });
+    t.push({ type: 'separator' });
+  }
+  const img = clipboard.readImage();
+  const hasImage = img && !img.isEmpty();
+  if (p.isEditable) {
+    t.push({ label: 'Cut', role: 'cut', enabled: p.editFlags.canCut });
+    t.push({ label: 'Copy', role: 'copy', enabled: p.editFlags.canCopy });
+    t.push({ label: hasImage && !clipboard.readText() ? 'Paste picture as the question' : 'Paste', enabled: p.editFlags.canPaste || hasImage,
+      click: () => { if (hasImage && !clipboard.readText()) attachImage(img); else win.webContents.paste(); } });
+    t.push({ type: 'separator' }, { label: 'Select all', role: 'selectAll' });
+  } else {
+    t.push({ label: 'Copy', role: 'copy', enabled: !!p.selectionText });
+    if (p.mediaType === 'image') t.push({ label: 'Copy picture', click: () => win.webContents.copyImageAt(p.x, p.y) });
+    if (hasImage) t.push({ label: 'Paste picture as the question', click: () => attachImage(img) });
+    t.push({ type: 'separator' }, { label: 'Select all', role: 'selectAll' });
+  }
+  Menu.buildFromTemplate(t).popup({ window: win });
+}
 
 // ------------------------------------------------------------------ window
 
@@ -430,9 +485,7 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) { e.preventDefault(); if (/^https:\/\//.test(url)) shell.openExternal(url); } });
   win.webContents.on('did-finish-load', () => { pageReady = true; for (const c of queued.splice(0)) js(c); });
-  win.webContents.on('before-input-event', (e, input) => {
-    if (input.type === 'keyDown' && input.key === 'Escape') js('App.back()');
-  });
+  win.webContents.on('context-menu', contextMenu);
   win.on('closed', () => { win = null; if (current) current.cancel(); });
   win.loadFile(path.join(__dirname, 'web', 'index.html'));
 }
@@ -443,6 +496,11 @@ app.whenReady().then(() => {
   const dir = app.getPath('userData');
   store = new Store(dir, safeStorage);
   chats = new Chats(dir);
+  store.refreshRate();
+  // the microphone (for voice typing) and the clipboard are the only things the screen may ask for
+  const allow = (perm) => perm === 'media' || perm === 'clipboard-read' || perm === 'clipboard-sanitized-write';
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(allow(perm)));
+  session.defaultSession.setPermissionCheckHandler((wc, perm) => allow(perm));
   createWindow();
 });
 app.on('window-all-closed', () => app.quit());
