@@ -4,6 +4,7 @@
  * the app's own voice typing (microphone → Gemini), pasting or dropping pictures, and a zoomable picture viewer.
  */
 const { contextBridge, ipcRenderer } = require('electron');
+const MAC = process.platform === 'darwin';
 
 const NAMES = ['init', 'usageInfo', 'setDark', 'setSetting', 'setBalance', 'getKeyInfo', 'saveKey', 'pasteKey', 'testKey',
   'setNextLevel', 'send', 'retry', 'stop', 'openChat', 'listChats', 'deleteChat', 'deleteAll', 'attach', 'attachData',
@@ -48,7 +49,8 @@ async function voiceStart() {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   } catch (e) {
     ipcRenderer.send('voice-event', 'error', e && e.name === 'NotAllowedError'
-      ? 'The app may not use the microphone. Turn it on in Windows Settings → Privacy & security → Microphone (and "Let desktop apps access your microphone").'
+      ? (MAC ? 'The app may not use the microphone. Allow it in System Settings → Privacy & Security → Microphone.'
+        : 'The app may not use the microphone. Turn it on in Windows Settings → Privacy & security → Microphone (and "Let desktop apps access your microphone").')
       : 'No microphone was found. Plug one in (or check the headset) and try again.');
     return;
   }
@@ -251,7 +253,7 @@ window.addEventListener('DOMContentLoaded', () => {
   ].join('\n');
   document.head.appendChild(st);
   const take = document.getElementById('takePhoto');
-  if (take) take.textContent = '📋 Paste a screenshot (Windows + Shift + S, then Ctrl + V)';
+  if (take) take.textContent = MAC ? '📋 Paste a screenshot (Cmd + Ctrl + Shift + 4, then Cmd + V)' : '📋 Paste a screenshot (Windows + Shift + S, then Ctrl + V)';
   const pick = document.getElementById('pickPhoto');
   if (pick) pick.textContent = '🖼️ Choose a picture file';
   const input = document.getElementById('input');

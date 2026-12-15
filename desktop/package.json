@@ -8,7 +8,8 @@
   "private": true,
   "scripts": {
     "start": "node prepare.js && electron .",
-    "dist": "node prepare.js && electron-builder --win nsis --x64 --publish never"
+    "dist": "node prepare.js && electron-builder --win nsis --x64 --publish never",
+    "dist-mac": "node prepare.js && electron-builder --mac dmg --universal --publish never"
   },
   "devDependencies": {
     "electron": "45.7.0",
@@ -20,6 +21,17 @@
     "files": ["main.js", "preload.js", "core/**", "web/**", "prompts.json", "icon.png", "package.json"],
     "directories": { "output": "dist" },
     "win": { "target": "nsis", "icon": "icon.png" },
+    "mac": {
+      "target": "dmg",
+      "icon": "icon.png",
+      "category": "public.app-category.education",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "Physics-AI-Mac.${ext}",
+      "extendInfo": { "NSMicrophoneUsageDescription": "Physics AI listens only while you hold voice typing on, to write down your doubt." }
+    },
+    "dmg": { "title": "Physics AI", "artifactName": "Physics-AI-Mac.${ext}" },
     "nsis": {
       "oneClick": true,
       "perMachine": false,

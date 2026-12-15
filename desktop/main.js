@@ -4,7 +4,8 @@
  * same three AIs: the app judges how hard each question is and gives it to the right AI; free Gemini reads photos,
  * draws diagrams and checks answers; Claude or ChatGPT only think and write.
  */
-const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, nativeImage, safeStorage, Menu, session } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, nativeImage, safeStorage, Menu, session, systemPreferences } = require('electron');
+const MAC = process.platform === 'darwin';
 const fs = require('fs');
 const path = require('path');
 const ai = require('./core/ai');
@@ -323,7 +324,7 @@ const bridge = {
   setSetting(n, v) { store.set(n, v); },
   getKeyInfo() {
     return JSON.stringify({ hasKey: store.has('gemini'), masked: Store.mask(store.key()), hasClaude: store.has('claude'), maskedClaude: Store.mask(store.claudeKey()),
-      hasOpenai: store.has('openai'), maskedOpenai: Store.mask(store.openaiKey()), ready: store.ready(), version: app.getVersion() + ' for Windows' });
+      hasOpenai: store.has('openai'), maskedOpenai: Store.mask(store.openaiKey()), ready: store.ready(), version: app.getVersion() + (MAC ? ' for Mac' : ' for Windows') });
   },
   saveKey(which, k) {
     store.setKey(which, k);
@@ -388,7 +389,8 @@ const bridge = {
   deleteAll() { chats.deleteAll(); },
   attach(source) {
     if (source === 'camera') {
-      toast('Take a screenshot with Windows + Shift + S, then press Ctrl + V here.');
+      toast(MAC ? 'Take a screenshot with Cmd + Ctrl + Shift + 4 (drag over the question), then press Cmd + V here.'
+        : 'Take a screenshot with Windows + Shift + S, then press Ctrl + V here.');
       return;
     }
     dialog.showOpenDialog(win, { title: 'Choose a photo of the question', properties: ['openFile'],
@@ -399,6 +401,13 @@ const bridge = {
   clearAttach() { pending = null; },
   voiceStart() {
     if (!store.has('gemini') && !store.has('openai')) return 'google';
+    if (MAC && systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
+      systemPreferences.askForMediaAccess('microphone').then((ok) => {
+        if (ok && win) win.webContents.send('voice', 'start');
+        else js('App.onVoiceErr(' + q('The app may not use the microphone. Allow it in System Settings → Privacy & Security → Microphone.') + ')');
+      });
+      return 'on';
+    }
     if (win) win.webContents.send('voice', 'start');
     return 'on';
   },
@@ -416,7 +425,7 @@ const bridge = {
     if (f && win) win.webContents.send('show-image', 'data:image/jpeg;base64,' + fs.readFileSync(f).toString('base64'));
   },
   copy(text) { clipboard.writeText(String(text || '')); },
-  share(text) { clipboard.writeText(String(text || '')); toast('Answer copied — paste it anywhere with Ctrl + V.'); },
+  share(text) { clipboard.writeText(String(text || '')); toast('Answer copied — paste it anywhere with ' + (MAC ? 'Cmd' : 'Ctrl') + ' + V.'); },
   openUrl(url) { if (/^https:\/\//.test(url || '')) shell.openExternal(url); }
 };
 
@@ -481,7 +490,10 @@ function createWindow() {
     backgroundColor: dark ? '#11121A' : '#F4F5FB', autoHideMenuBar: true, icon: path.join(__dirname, 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, spellcheck: true }
   });
-  Menu.setApplicationMenu(null);
+  // Windows: no menu bar. Mac: the usual menus, which also make Cmd + C / Cmd + V / Cmd + A work.
+  Menu.setApplicationMenu(MAC ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' },
+    { label: 'View', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
+    { role: 'windowMenu' }]) : null);
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) { e.preventDefault(); if (/^https:\/\//.test(url)) shell.openExternal(url); } });
   win.webContents.on('did-finish-load', () => { pageReady = true; for (const c of queued.splice(0)) js(c); });
@@ -504,3 +516,4 @@ app.whenReady().then(() => {
   createWindow();
 });
 app.on('window-all-closed', () => app.quit());
+app.on('activate', () => { if (!win && store) createWindow(); });

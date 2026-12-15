@@ -1,4 +1,4 @@
-name: Build Windows app
+name: Build Windows and Mac apps
 
 on:
   push:
@@ -44,7 +44,45 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          NOTES="Physics AI for Windows, version 1.0.${{ github.run_number }}. Download Physics-AI-Setup.exe and open it. If Windows says it protected your PC, click More info → Run anyway."
-          gh release view desktop >/dev/null 2>&1 || gh release create desktop --title "Physics AI for Windows" --notes "$NOTES" --prerelease --latest=false
+          NOTES="Physics AI for computers, version 1.0.${{ github.run_number }}. Windows: download Physics-AI-Setup.exe and open it (if Windows says it protected your PC, click More info → Run anyway). Mac: download Physics-AI-Mac.dmg, open it and drag Physics AI to Applications (the first time, open it from System Settings → Privacy & Security → Open Anyway)."
+          gh release view desktop >/dev/null 2>&1 || gh release create desktop --title "Physics AI for Windows and Mac" --notes "$NOTES" --prerelease --latest=false
           gh release upload desktop "dist/Physics-AI-Setup.exe" --clobber
-          gh release edit desktop --notes "$NOTES"
+          gh release edit desktop --title "Physics AI for Windows and Mac" --notes "$NOTES"
+
+  mac:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install
+        run: npm install --no-audit --no-fund
+
+      - name: Build the Mac app (Intel and Apple chips in one)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npm version "1.0.${{ github.run_number }}" --no-git-tag-version --allow-same-version
+          node prepare.js
+          npx electron-builder --mac dmg --universal --publish never
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Physics-AI-Mac
+          path: desktop/dist/Physics-AI-Mac.dmg
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in 1 2 3 4 5 6; do gh release view desktop >/dev/null 2>&1 && break; sleep 20; done
+          gh release view desktop >/dev/null 2>&1 || gh release create desktop --title "Physics AI for Windows and Mac" --notes "Physics AI for computers." --prerelease --latest=false
+          gh release upload desktop "dist/Physics-AI-Mac.dmg" --clobber
