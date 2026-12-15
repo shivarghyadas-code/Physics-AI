@@ -415,6 +415,7 @@
     },
     toast,
     back() {
+      if (window.MathKbd && window.MathKbd.isOpen()) { window.MathKbd.close(); return true; }
       if (!$('#voiceSheet').hidden) { call('voiceCancel'); voiceUi('off'); return true; }
       if (!$('#lvSheet').hidden) { $('#lvSheet').hidden = true; return true; }
       if (!$('#examSheet').hidden) { $('#examSheet').hidden = true; return true; }

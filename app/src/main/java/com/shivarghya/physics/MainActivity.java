@@ -927,7 +927,7 @@ public final class MainActivity extends Activity {
         public String init() {
             try {
                 JSONObject st = new JSONObject();
-                for (String n : new String[]{"lang", "theme", "size", "ai", "easy", "medium", "hard", "verify", "vlang", "budget", "exam"}) {
+                for (String n : new String[]{"lang", "theme", "size", "ai", "easy", "medium", "hard", "verify", "vlang", "budget", "exam", "kbd"}) {
                     st.put(n, store.get(n));
                 }
                 return new JSONObject().put("hasKey", store.ready()).put("hasGemini", store.hasKey()).put("inr", store.inr())

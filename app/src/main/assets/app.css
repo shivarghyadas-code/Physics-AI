@@ -432,3 +432,23 @@ html.dark .bk-card { background: #171a33; color: #9fa8ff; border-color: #7c86ff;
 #modes { gap: 8px; }
 .lv-chip.exam-chip.set { border-style: solid; font-weight: 600; }
 .exam-opt.on, .lv-opt.on { outline: 2px solid var(--brand); }
+
+/* The app's own keyboard */
+#mathkbd { background: var(--card); border-top: 1px solid var(--line); padding: 4px 4px calc(6px + var(--safe-b)); user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+#mathkbd .kb-tabs, #mathkbd .kb-quick { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+#mathkbd .kb-tabs::-webkit-scrollbar, #mathkbd .kb-quick::-webkit-scrollbar { display: none; }
+#mathkbd .kb-row { display: flex; gap: 4px; margin: 4px 0; }
+#mathkbd .kk { flex: 1 1 0; min-width: 0; height: 42px; border: 0; border-radius: 8px; background: var(--bg); color: var(--ink);
+  font: 500 17px/1 system-ui, sans-serif; padding: 0 2px; white-space: nowrap; overflow: hidden; text-overflow: clip; box-shadow: 0 1px 0 var(--line); }
+#mathkbd .kk:active { background: var(--brand-soft); }
+#mathkbd .kk.on { background: var(--brand); color: var(--brand-ink); }
+#mathkbd .kk.tab { flex: none; height: 32px; padding: 0 11px; font-size: 13px; font-weight: 600; border-radius: 999px; }
+#mathkbd .kk.sw { font-size: 20px; color: var(--muted); }
+#mathkbd .kk.q { flex: none; min-width: 42px; height: 36px; padding: 0 9px; font-size: 16px; background: var(--brand-soft); }
+#mathkbd .kk.wide { flex-grow: 1.35; font-size: 14px; }
+#mathkbd .kk.space { flex-grow: 3; font-size: 14px; color: var(--muted); }
+#mathkbd .kk.mode { font-size: 16px; font-weight: 700; }
+#mathkbd .kb-hint { font-size: 12px; color: var(--muted); text-align: center; padding: 2px 0; }
+#kbdBtn { font: 700 21px/1 system-ui, sans-serif; color: var(--muted); }
+#kbdBtn.on { color: var(--brand); }
+@media (min-width: 760px) { #mathkbd { max-width: 860px; margin: 0 auto; width: 100%; box-sizing: border-box; } #mathkbd .kk { height: 38px; } }

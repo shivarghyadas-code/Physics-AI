@@ -422,7 +422,7 @@ async function answer(chat) {
 const bridge = {
   init() {
     const st = {};
-    for (const n of ['lang', 'theme', 'size', 'ai', 'easy', 'medium', 'hard', 'verify', 'vlang', 'budget', 'exam']) st[n] = store.get(n);
+    for (const n of ['lang', 'theme', 'size', 'ai', 'easy', 'medium', 'hard', 'verify', 'vlang', 'budget', 'exam', 'kbd']) st[n] = store.get(n);
     return JSON.stringify({ inr: store.inr(), hasKey: store.ready(), hasGemini: store.has('gemini'), hasClaude: store.has('claude'), hasOpenai: store.has('openai'), settings: st });
   },
   usageInfo() { return store.usage(); },

@@ -120,12 +120,13 @@ final class Store {
             case "vlang": return p.getString("vlang", "auto");
             case "budget": return p.getString("budget", "0.25");
             case "exam": return p.getString("exam", "board");
+            case "kbd": return p.getString("kbd", "app");
             default: return "";
         }
     }
 
     void set(String name, String value) {
-        if (!name.matches("lang|theme|size|ai|easy|medium|hard|verify|vlang|budget|exam") || value == null
+        if (!name.matches("lang|theme|size|ai|easy|medium|hard|verify|vlang|budget|exam|kbd") || value == null
                 || !value.matches("[a-z0-9.]{1,8}")) return;
         p.edit().putString(name, value).apply();
     }
