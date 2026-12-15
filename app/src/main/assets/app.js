@@ -9,7 +9,7 @@
 
   const S = {
     chatId: '', msgs: [], attached: false, busy: false, nextLv: '',
-    settings: { lang: 'en', theme: 'light', size: 'm', ai: 'auto', easy: 'gemini', medium: 'claude', hard: 'claude', verify: 'on', vlang: 'auto', budget: '0.25' },
+    settings: { lang: 'en', theme: 'light', size: 'm', ai: 'auto', easy: 'gemini', medium: 'gemini', hard: 'gemini', verify: 'on', vlang: 'auto', budget: '0.25' },
     hasKey: false, keys: { claude: false, openai: false, gemini: false },
     liveEl: null, liveText: '', raf: 0, inr: 93
   };
@@ -40,7 +40,7 @@
     return r < 0.1 ? '₹' + r.toFixed(3) : r < 100 ? '₹' + r.toFixed(2) : '₹' + Math.round(r).toLocaleString('en-IN');
   }
   function dollars(x) { return '$' + (x > 0 ? (x < 0.1 ? x.toFixed(5) : x.toFixed(3)) : '0'); }
-  const WHAT = { easy: 'answer (easy)', medium: 'answer (medium)', hard: 'answer (hard)', check: 'checking', 'rewrite after check': 'rewrite after check',
+  const WHAT = { solve: 'solving (board answer)', teach: 'explanation around it', 'fix board answer': 'fixing the board answer', easy: 'answer (easy)', medium: 'answer (medium)', hard: 'answer (hard)', check: 'checking', 'rewrite after check': 'rewrite after check',
     'draw diagram': 'drawing the diagram', 'read photo': 'reading the photo' };
   function modelName(ai, model) {
     const m = String(model || '');
@@ -160,7 +160,7 @@
     const who = (lv) => aiLong(aiFor(lv), lv);
     $('#aiNote').textContent = S.settings.ai === 'auto'
       ? (n >= 2 ? 'Now: easy → ' + who('easy') + ', medium → ' + who('medium') + ', hard → ' + who('hard')
-        + '. A follow-up ("I didn\'t understand") stays with the same teacher. ↻ Try again uses a stronger model.'
+        + '. A follow-up ("I didn\'t understand") stays with the same teacher. ↻ Try again goes straight to Claude or ChatGPT\'s strongest model.'
         : 'Add two or more keys and the app picks the right AI for each question. With one key, that AI answers.')
       : 'Only ' + NAMES[S.settings.ai] + ' answers.';
     $$('.seg[data-setting="budget"] button').forEach((b) => {
@@ -212,6 +212,9 @@
   // ------------------------------------------------------------------ messages
   function aiLabel(m) {
     const model = m.model || '';
+    if (m.ai === 'team') {   // one answer made by several AIs: who solved + who explained
+      return model.split('+').map((x) => modelName(/^claude/.test(x) ? 'claude' : /^gpt/.test(x) ? 'openai' : 'gemini', x)).join(' + ');
+    }
     if (m.ai === 'claude' || model.startsWith('claude')) {
       const f = (model.match(/claude-([a-z]+)/) || [])[1];
       return 'Claude' + (f ? ' ' + f.charAt(0).toUpperCase() + f.slice(1) : '');
@@ -223,10 +226,11 @@
     return m.ai === 'gemini' || model.startsWith('gemini') ? 'Gemini' : '';
   }
   function checkWord(c) {
-    const who = NAMES[(c || '').split(':')[1]] || 'another AI';
+    const list = String((c || '').split(':')[1] || '').split('+').map((a) => NAMES[a]).filter(Boolean);
+    const who = list.length ? list.join(' + ') : 'another AI';
     if (/^ok:/.test(c)) return ' · ✔ checked by ' + who;
-    if (/^fixed:/.test(c)) return ' · ✔ corrected after ' + who + "'s check";
-    if (/^warn:/.test(c)) return ' · ⚠️ ' + who + ' found a possible mistake';
+    if (/^fixed:/.test(c)) return ' · ✔ corrected after ' + who + (list.length > 1 ? "' check" : "'s check");
+    if (/^warn:/.test(c)) return ' · ⚠️ ' + who + (list.length > 1 ? ' found' : ' found') + ' a possible mistake';
     return '';
   }
   function head(m) {
@@ -235,7 +239,7 @@
     const lv = { easy: 'easy', medium: 'medium', hard: 'hard' }[m.level] || '';
     const paid = (m.bill || []).some((b) => b.ai !== 'gemini');
     const cost = m.error ? '' : !paid && !(m.cost > 0) ? (m.ai ? ' · free' : '') : ' · <button class="cost" title="See exactly what this answer cost">' + money(m.cost, m.inr) + ' ▾</button>';
-    return '<div class="ai-label ' + esc(m.ai || '') + '"><i></i>' + esc(who) + (lv ? ' · ' + lv : '') + cost + checkWord(m.checked) + '</div>';
+    return '<div class="ai-label ' + esc(m.ai === 'team' ? 'openai' : m.ai || '') + '"><i></i>' + esc(who) + (lv ? ' · ' + lv : '') + cost + checkWord(m.checked) + '</div>';
   }
 
   function msgEl(m, index) {

@@ -444,6 +444,101 @@ public final class MainActivity extends Activity {
         return out.toString();
     }
 
+    // ------------------------------------------------------------------ one answer, made by three AIs
+
+    /** A short follow-up to an earlier answer ("didn't understand", "why step 3?", the buttons under an answer). */
+    private static boolean followUp(JSONObject chat) {
+        JSONObject u = lastUser(chat);
+        JSONObject prev = previousAnswer(chat);
+        return prev != null && Chats.imgs(u).isEmpty() && u.optString("text").trim().length() < 140 && !prev.optString("level").isEmpty();
+    }
+
+    /** Puts Claude's teaching parts around ChatGPT's board answer. */
+    private static String joinParts(String teach, String board) {
+        int k = teach.indexOf("===AFTER===");
+        String before = (k < 0 ? teach : teach.substring(0, k)).trim();
+        String after = k < 0 ? "" : teach.substring(k + 11).trim();
+        return (before.isEmpty() ? "" : before + "\n\n") + board.trim() + (after.isEmpty() ? "" : "\n\n" + after);
+    }
+
+    /**
+     * One problem, each part done by the AI that does it cheapest: free Gemini reads the photo, ChatGPT's small model
+     * solves it (the board answer), free Gemini checks the working, Claude Haiku writes the explanation around it, and
+     * free Gemini draws the pictures. Throws if ChatGPT cannot solve it; then the usual way answers.
+     */
+    private JSONObject team(JSONObject chat, Gemini.Call call, String id, int level, Gemini.Listener l,
+                            List<String> steps, String question, boolean verify) throws Exception {
+        readPhoto(chat, call, id, steps);
+        String lang = store.get("lang");
+        JSONArray conv = contents(chat, true);
+        String sys = Teacher.system(SUBJECT, lang, store.has("gemini"));
+        double[] spent = new double[1];
+        JSONArray bill = new JSONArray();
+        store.spent.set(spent);
+        store.bill.set(bill);
+        try {
+            int bs = level == Router.HARD ? 1 : 0;   // ChatGPT Terra for hard, Luna for medium: the cheapest that solve well
+            route(id, "✍️ ChatGPT is solving it (the board answer)…");
+            store.tier.set("t" + bs);
+            store.cap.set(level == Router.HARD ? 9000 : 6000);
+            store.effort.set(level == Router.HARD ? "medium" : "low");
+            store.purpose.set("solve");
+            String[] b = ask("openai", sys + Teacher.BOARD_ONLY, conv, call, l);
+            String board = b[0], boardModel = b[1], tag = "";
+            if (verify && store.has("gemini")) {
+                route(id, "🔎 Gemini is checking ChatGPT's working against the board rules (free)…");
+                JSONObject v = null;
+                try {
+                    store.purpose.set("check");
+                    v = Verify.verdict(ask("gemini", Verify.SYSTEM, Verify.conversation(conv, board), call, s -> { })[0]);
+                } catch (Gemini.Cancelled e) {
+                    throw e;
+                } catch (Exception ignored) {
+                    // no check this time
+                }
+                if (Verify.major(v)) {
+                    route(id, "✏️ Gemini found a mistake — ChatGPT is writing the board answer again carefully…");
+                    store.tier.set("t" + (bs + 1));
+                    store.cap.set(9000);
+                    store.effort.set("medium");
+                    store.purpose.set("fix board answer");
+                    String[] b2 = ask("openai", sys + Teacher.BOARD_ONLY + Verify.redoNote(v), conv, call, l);
+                    board = b2[0];
+                    boardModel = b2[1];
+                    tag = "fixed:gemini";
+                } else if (v != null) {
+                    tag = "ok:gemini";
+                }
+            }
+            route(id, "🧑‍🏫 Claude is writing the explanation around it…");
+            store.tier.set("t0");                // Claude Haiku
+            store.cap.set(5000);
+            store.purpose.set("teach");
+            final String fb = board;
+            String text, teachModel = "";
+            try {
+                String[] t = ask("claude", sys + Teacher.TEACH_AROUND + board, conv, call, soFar -> l.onText(joinParts(soFar, fb)));
+                text = joinParts(t[0], board);
+                teachModel = t[1];
+            } catch (Gemini.Cancelled e) {
+                throw e;
+            } catch (Exception e) {
+                text = board;                    // Claude could not: the board answer alone
+                steps.add("Claude could not write the explanation (" + Claude.friendly(e) + ")");
+            }
+            text = drawDiagrams(text, question, call, l, id, steps);
+            JSONObject reply = new JSONObject().put("role", "model").put("text", text).put("ai", "team")
+                    .put("model", boardModel + (teachModel.isEmpty() ? "" : "+" + teachModel)).put("level", levelName(level))
+                    .put("cost", Math.round(spent[0] * 1e7) / 1e7).put("inr", store.inr()).put("bill", bill);
+            if (!tag.isEmpty()) reply.put("checked", tag);
+            if (!steps.isEmpty()) reply.put("steps", new JSONArray(steps));
+            return reply;
+        } finally {
+            store.tier.remove(); store.cap.remove(); store.effort.remove(); store.purpose.remove();
+            store.spent.remove(); store.bill.remove();
+        }
+    }
+
     private void route(String id, String text) { js("App.onRoute(" + q(id) + "," + q(text) + ")"); }
 
     /**
@@ -451,48 +546,119 @@ public final class MainActivity extends Activity {
      * by a strong paid model if the first was a small or free one (and today's limit allows), else by the same AI.
      * Returns {text, model, ai, tag} or null when no change.
      */
-    private String[] doubleCheck(String ai, int size, String sys, JSONArray conv, String[] r, Gemini.Call call,
-                                 Gemini.Listener l, String id) throws Exception {
-        String who = checker(ai);
-        if (who == null || call.cancelled) return null;
-        route(id, "🔎 " + aiName(who) + " is checking the answer against the board rules…");
-        JSONObject v;
+    /**
+     * Who checks an answer. Free Gemini solved it: the small paid models check it, which costs almost nothing —
+     * Claude Haiku for a medium problem, Claude Haiku AND ChatGPT Luna at the same time for a hard one. A paid AI
+     * solved it: free Gemini checks.
+     */
+    private List<String> checkers(String solver, int level) {
+        List<String> o = new ArrayList<>();
+        if ("gemini".equals(solver)) {
+            if (store.paidAllowed()) for (String a : new String[]{"claude", "openai"}) if (store.has(a)) o.add(a);
+            if (level != Router.HARD && o.size() > 1) o = o.subList(0, 1);
+        } else {
+            String c = checker(solver);
+            if (c != null) o.add(c);
+        }
+        return o;
+    }
+
+    private static String names(List<String> ais) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < ais.size(); i++) b.append(i == 0 ? "" : i == ais.size() - 1 ? " and " : ", ").append(aiName(ais.get(i)));
+        return b.toString();
+    }
+
+    /** One checker's verdict, in its own thread; its cost is added to the answer's bill. */
+    private JSONObject checkOne(String who, String solver, JSONArray conv, String answer, Gemini.Call call,
+                                double[] spentInto, JSONArray billInto) {
+        store.tier.set("gemini".equals(solver) ? "t0" : "t1");   // Claude Haiku / ChatGPT Luna: a check costs paise
+        store.cap.set(2500);
+        store.effort.set("low");
+        store.purpose.set("check");
+        store.spent.set(new double[1]);
+        store.bill.set(new JSONArray());
         try {
-            store.tier.set("t2");                // a paid checker uses Sonnet / Sol (Gemini is free)
-            store.cap.set(2500);
-            store.effort.set("low");
-            store.purpose.set("check");
-            v = Verify.verdict(ask(who, Verify.SYSTEM, Verify.conversation(conv, r[0]), call, s -> { })[0]);
-        } catch (Gemini.Cancelled e) {
-            throw e;
+            return Verify.verdict(ask(who, Verify.SYSTEM, Verify.conversation(conv, answer), call, s -> { })[0]);
         } catch (Exception e) {
             return null;
+        } finally {
+            synchronized (billInto) {
+                double[] sp = store.spent.get();
+                if (sp != null) spentInto[0] += sp[0];
+                JSONArray b = store.bill.get();
+                for (int i = 0; b != null && i < b.length(); i++) billInto.put(b.opt(i));
+            }
+            store.tier.remove(); store.cap.remove(); store.effort.remove(); store.purpose.remove();
+            store.spent.remove(); store.bill.remove();
         }
-        if (v == null) return null;
-        if (!Verify.major(v)) return new String[]{r[0], r[1], r[2], "ok:" + who};
+    }
+
+    /**
+     * The other AIs check the answer like strict board examiners (together, at the same time). Only when one finds a
+     * real mistake is it written again, by Claude Sonnet (or ChatGPT Sol).
+     * Returns {text, model, ai, tag} or null when nothing was checked.
+     */
+    private String[] doubleCheck(String ai, int level, String lang, JSONArray conv, String[] r, Gemini.Call call,
+                                 Gemini.Listener l, String id) throws Exception {
+        List<String> who = checkers(ai, level);
+        if (who.isEmpty() || call.cancelled) return null;
+        route(id, "🔎 " + names(who) + (who.size() > 1 ? " are" : " is") + " checking the answer against the board rules…");
+        final double[] spentInto = new double[1];
+        final JSONArray billInto = store.bill.get() == null ? new JSONArray() : store.bill.get();
+        final JSONObject[] vs = new JSONObject[who.size()];
+        List<Thread> ts = new ArrayList<>();
+        for (int i = 0; i < who.size(); i++) {
+            final int k = i;
+            Thread t = new Thread(() -> vs[k] = checkOne(who.get(k), ai, conv, r[0], call, spentInto, billInto), "check-" + k);
+            ts.add(t);
+            t.start();
+        }
+        for (Thread t : ts) t.join();
+        double[] sp = store.spent.get();
+        if (sp != null) sp[0] += spentInto[0];
+        if (call.cancelled) throw new Gemini.Cancelled();
+        // every real mistake any checker found
+        JSONObject v = null;
+        List<String> found = new ArrayList<>(), ok = new ArrayList<>();
+        for (int i = 0; i < who.size(); i++) {
+            if (vs[i] == null) continue;
+            if (Verify.major(vs[i])) {
+                found.add(who.get(i));
+                if (v == null) v = new JSONObject().put("severity", "major").put("issues", new JSONArray()).put("final", vs[i].optString("final"));
+                JSONArray is = vs[i].optJSONArray("issues");
+                for (int j = 0; is != null && j < is.length(); j++) v.getJSONArray("issues").put(aiName(who.get(i)) + ": " + is.optString(j));
+            } else {
+                ok.add(who.get(i));
+            }
+        }
+        if (v == null) return ok.isEmpty() ? null : new String[]{r[0], r[1], r[2], "ok:" + String.join("+", ok)};
+        String tag = String.join("+", found);
         String redo = ai;
-        int redoSize = 3;                     // a real mistake: the strongest model writes it again
-        if (("gemini".equals(ai) || size < 2) && store.paidAllowed()) {
+        int redoSize = 2;   // a real mistake: Claude Sonnet / ChatGPT Sol writes it again (↻ Try again reaches Opus)
+        if (store.paidAllowed()) {
             if (store.has("claude")) redo = "claude"; else if (store.has("openai")) redo = "openai";
+        } else {
+            redo = store.has("gemini") ? "gemini" : ai;
         }
-        if (!"gemini".equals(redo) && !store.paidAllowed()) redo = store.has("gemini") ? "gemini" : ai;
         route(id, "✏️ A mistake was found — " + aiName(redo) + " is writing it again carefully…");
         store.tier.set("t" + redoSize);
         store.cap.set(12000);
         store.effort.set(Saver.effort(redoSize));
         store.purpose.set("rewrite after check");
         try {
-            String[] r2 = ask(redo, sys + Verify.redoNote(v), conv, call, l);
-            return new String[]{r2[0], r2[1], r2[2], "fixed:" + who};
+            String sys = Teacher.system(SUBJECT, lang, paid(redo) && !cheapest().isEmpty()) + Verify.redoNote(v);
+            String[] r2 = ask(redo, sys, conv, call, l);
+            return new String[]{r2[0], r2[1], r2[2], "fixed:" + tag};
         } catch (Gemini.Cancelled e) {
             throw e;
         } catch (Exception e) {
-            StringBuilder w = new StringBuilder(r[0]).append("\n\n> ⚠️ **Check:** ").append(aiName(who))
+            StringBuilder w = new StringBuilder(r[0]).append("\n\n> ⚠️ **Check:** ").append(names(found))
                     .append(" found possible mistakes:");
             JSONArray is = v.optJSONArray("issues");
             for (int i = 0; is != null && i < Math.min(8, is.length()); i++) w.append("\n> - ").append(is.optString(i));
             l.onText(w.toString());
-            return new String[]{w.toString(), r[1], r[2], "warn:" + who};
+            return new String[]{w.toString(), r[1], r[2], "warn:" + tag};
         }
     }
 
@@ -537,6 +703,14 @@ public final class MainActivity extends Activity {
             toast("Today's paid limit is used up — the free Gemini key is answering.");
             order0 = free;
         }
+        JSONObject prevA = previousAnswer(chat);
+        if (boost == 0 && followUp(chat) && prevA != null && "team".equals(prevA.optString("ai")) && store.has("claude") && store.paidAllowed()) {
+            List<String> o = new ArrayList<>();
+            o.add("claude");
+            for (String a : order0) if (!o.contains(a)) o.add(a);
+            order0 = o;
+        }
+        final boolean cheapFollow = boost == 0 && followUp(chat) && prevA != null && "team".equals(prevA.optString("ai"));
         final List<String> order = order0;
         js("App.onStart(" + q(id) + ")");
         if (!order.isEmpty()) {
@@ -550,7 +724,21 @@ public final class MainActivity extends Activity {
             StringBuilder notes = new StringBuilder();
             try {
                 final List<String> steps = new ArrayList<>();
-                if (!order.isEmpty() && paid(order.get(0))) readPhoto(chat, call, id, steps);
+                boolean split = level != Router.EASY && boost == 0 && !followUp(chat) && "auto".equals(store.get("ai"))
+                        && store.has("claude") && store.has("openai") && store.paidAllowed();
+                if (split) {
+                    try {
+                        reply = team(chat, call, id, level, l, steps, lastUser(chat).optString("text") + "\n" + lastUser(chat).optString("read"), verify);
+                    } catch (Gemini.Cancelled e) {
+                        throw e;
+                    } catch (Exception e) {
+                        notes.append("ChatGPT could not solve it (").append(OpenAI.friendly(e)).append("), so it was answered the usual way. ");
+                        reply = new JSONObject();
+                        partial[0] = "";
+                        steps.clear();
+                    }
+                }
+                if (!order.isEmpty() && paid(order.get(0)) && reply.length() == 0) readPhoto(chat, call, id, steps);
                 String question = lastUser(chat).optString("text");
                 if (!lastUser(chat).optString("read").isEmpty()) question += "\n" + lastUser(chat).optString("read");
                 Gemini.Listener l = soFar -> {
@@ -561,7 +749,7 @@ public final class MainActivity extends Activity {
                         js("App.onDelta(" + q(id) + "," + q(soFar) + ")");
                     }
                 };
-                for (int i = 0; i < order.size(); i++) {
+                for (int i = 0; i < order.size() && reply.length() == 0; i++) {
                     String ai = order.get(i);
                     // a paid solver: reads Gemini's text of the photo, and leaves the diagrams to the cheapest AI
                     final boolean share = paid(ai) && !cheapest().isEmpty();
@@ -576,7 +764,7 @@ public final class MainActivity extends Activity {
                         store.spent.set(new double[1]);
                         store.bill.set(new JSONArray());
                         try {
-                            store.tier.set("t" + size);
+                            store.tier.set("t" + (cheapFollow ? 0 : size));
                             store.cap.set(level == Router.EASY ? 4000 : level == Router.HARD ? 10000 : 7000);
                             store.effort.set(Saver.effort(size));
                             store.purpose.set(levelName(level) + (boost > 0 ? " (try again)" : ""));
@@ -586,13 +774,13 @@ public final class MainActivity extends Activity {
                                 r = ask(ai, sys, conv, call, l);
                             }
                             if (verify && Verify.worth(r[0])) {
-                                String[] dc = doubleCheck(ai, size, sys, conv, r, call, l, id);
+                                String[] dc = doubleCheck(ai, level, store.get("lang"), conv, r, call, l, id);
                                 if (dc != null) {
                                     r = new String[]{dc[0], dc[1], dc[2]};
                                     checked = dc[3];
                                 }
                             }
-                            if (share) {
+                            if (paid(r[2]) && !cheapest().isEmpty()) {   // a paid AI described the pictures: Gemini draws
                                 String drawn = drawDiagrams(r[0], question, call, l, id, steps);
                                 r = new String[]{drawn, r[1], r[2]};
                             }

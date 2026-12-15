@@ -12,6 +12,11 @@ class Store {
     this.crypt = crypt && crypt.isEncryptionAvailable() ? crypt : null;
     this.noEffort = false;
     try { this.p = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { this.p = {}; }
+    if (!this.p.lowcost1) {   // the lowest-cost plan: Gemini solves, Claude and ChatGPT check
+      delete this.p.s_easy; delete this.p.s_medium; delete this.p.s_hard;
+      this.p.lowcost1 = true;
+      this.save();
+    }
   }
   save() {
     try { fs.mkdirSync(path.dirname(this.file), { recursive: true }); fs.writeFileSync(this.file, JSON.stringify(this.p)); } catch (e) { /* */ }
@@ -72,7 +77,7 @@ class Store {
       if (name === 'omodel') return ['lite', 'fast', 'smart', 'best'][n];
     }
     const d = { lang: 'en', theme: 'light', size: 'm', ai: 'auto', omodel: 'smart', cmodel: 'sonnet', easy: 'gemini',
-      medium: 'claude', hard: 'claude', verify: 'on', vlang: 'auto', budget: '0.25' };
+      medium: 'gemini', hard: 'gemini', verify: 'on', vlang: 'auto', budget: '0.25' };
     if (name === 'ai') { const v = this.p.ai; return ['claude', 'openai', 'gemini'].includes(v) ? v : 'auto'; }
     if (name === 'omodel' || name === 'cmodel') return d[name];
     return this.p['s_' + name] || d[name] || '';

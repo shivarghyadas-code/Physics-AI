@@ -44,7 +44,14 @@ final class Teacher {
          .append("The complete answer written EXACTLY as the student should write it in the WBCHSE exam (see BOARD ")
          .append("RULES): numbered steps, every step that carries a mark, nothing extra. After a step that might confuse, ")
          .append("add ONE short line starting with 🧠 saying why (these 🧠 lines are for understanding only, not for ")
-         .append("writing in the exam). End with the final answer as a quote line: \"> **Answer:** …\".\n")
+         .append("writing in the exam). End with the final answer as a quote line: \"> **Answer:** …\". This is the answer ")
+         .append("the student copies to score FULL MARKS: professional, complete and exam-perfect, the way a topper and the ")
+         .append("official marking scheme write it.\n")
+         .append("For a COMPETITIVE-EXAM question (JEE Main / Advanced or similar: options (a)-(d), a numerical value, ")
+         .append("\"more than one correct\", assertion-reason, match the columns): the Board answer gives the complete ")
+         .append("working, then states the correct option(s) or the value exactly as the exam wants it (rounded as asked), ")
+         .append("in \"> **Answer:** (b) 42 J\". Under Don't lose marks, add the fastest exam method (a shortcut, ")
+         .append("elimination, a limiting case or dimensional check) and the trap the wrong options are built on.\n")
          .append("### ⚠️ Don't lose marks\n")
          .append("1 to 3 short bullets: the board rule or trap that costs marks in THIS question (a missing unit, the ")
          .append("balanced equation, the diagram, a sign, a common mistake), or a shortcut to check the answer.\n\n")
@@ -126,6 +133,22 @@ final class Teacher {
         }
         return s.toString();
     }
+
+    /** Split answers: ChatGPT writes only the board answer... */
+    static final String BOARD_ONLY = "\n\nTHIS TIME YOU WRITE ONLY ONE PART of the answer: the \"### ✍️ Board answer\" "
+            + "(start with that heading) for the student's newest question — complete, correct, following every BOARD RULE, "
+            + "with the short 🧠 lines and the final \"> **Answer:** …\" line (for a competitive-exam question, the correct "
+            + "option(s) or value). It must earn FULL MARKS from a strict examiner. Write nothing before or after it: another "
+            + "teacher writes the explanation around it.";
+
+    /** ...and Claude writes the teaching parts around it, after Gemini has checked it. */
+    static final String TEACH_AROUND = "\n\nTHIS TIME ANOTHER TEACHER HAS ALREADY WRITTEN THE BOARD ANSWER (below; it has been "
+            + "checked). Write ONLY the other parts of the answer, using the same method, values and result as that board "
+            + "answer: first the parts that come BEFORE it (for a problem: ### 💡 The idea and ### 🖼️ Picture it; for a "
+            + "topic: ### 💡 In simple words and ### 🧠 Understand it from zero), then a line with only ===AFTER===, then "
+            + "the part that comes AFTER it (### ⚠️ Don't lose marks). Do not write, repeat or change the board answer. "
+            + "If you are sure the board answer has a real mistake, say so in one line under Don't lose marks.\n\n"
+            + "THE BOARD ANSWER:\n";
 
     private static String rules(String subject) {
         if ("math".equals(subject)) {

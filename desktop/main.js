@@ -150,42 +150,64 @@ async function readPhoto(chat, call, id, steps) {
   }
 }
 
-/** Second AI checks like a strict board examiner; only a real mistake gets the answer written again, by Opus/Astra. */
-async function doubleCheck(solver, size, sys, conv, r, call, onText, id, ctx) {
-  const who = checker(solver);
-  if (!who || call.cancelled) return null;
-  route(id, '🔎 ' + aiName(who) + ' is checking the answer against the board rules…');
-  let v;
-  try {
-    const conv2 = JSON.parse(JSON.stringify(conv));
-    conv2.push({ role: 'model', parts: [{ text: r.text }] });
-    conv2.push({ role: 'user', parts: [{ text: 'Check the answer above as the strict examiner described. JSON only.' }] });
-    const reply = await ai.ask(who, store, Object.assign({}, ctx, { tier: 't2', cap: 2500, effort: 'low', purpose: 'check' }), P.verify, conv2, call);
-    v = verdict(reply.text);
-  } catch (e) {
-    if (e instanceof ai.Cancelled) throw e;
-    return null;
+/**
+ * Who checks an answer. Free Gemini solved it: the small paid models check it, which costs almost nothing —
+ * Claude Haiku for a medium problem, Claude Haiku AND ChatGPT Luna at the same time for a hard one. A paid AI
+ * solved it: free Gemini checks.
+ */
+function checkers(solver, level) {
+  if (solver === 'gemini') {
+    const o = store.paidAllowed() ? ['claude', 'openai'].filter((a) => store.has(a)) : [];
+    return level === router.HARD ? o : o.slice(0, 1);
   }
-  if (!v) return null;
-  const issues = Array.isArray(v.issues) ? v.issues : [];
-  if (!(String(v.severity).toLowerCase() === 'major' && issues.length)) return { r, tag: 'ok:' + who };
+  const c = checker(solver);
+  return c ? [c] : [];
+}
+const names = (l) => l.map(aiName).join(' and ');
+
+/** The other AIs check together like strict board examiners; only a real mistake gets the answer written again. */
+async function doubleCheck(solver, level, lang, conv, r, call, onText, id, ctx) {
+  const who = checkers(solver, level);
+  if (!who.length || call.cancelled) return null;
+  route(id, '🔎 ' + names(who) + (who.length > 1 ? ' are' : ' is') + ' checking the answer against the board rules…');
+  const conv2 = JSON.parse(JSON.stringify(conv));
+  conv2.push({ role: 'model', parts: [{ text: r.text }] });
+  conv2.push({ role: 'user', parts: [{ text: 'Check the answer above as the strict examiner described. JSON only.' }] });
+  const vs = await Promise.all(who.map((w) => ai.ask(w, store, Object.assign({}, ctx, { tier: solver === 'gemini' ? 't0' : 't1', cap: 2500, effort: 'low', purpose: 'check' }), P.verify, conv2, call)
+    .then((x) => verdict(x.text)).catch(() => null)));
+  if (call.cancelled) throw new ai.Cancelled();
+  const found = [], ok = [], issues = [];
+  let fin = '';
+  vs.forEach((v, i) => {
+    if (!v) return;
+    const is = Array.isArray(v.issues) ? v.issues : [];
+    if (String(v.severity).toLowerCase() === 'major' && is.length) {
+      found.push(who[i]);
+      for (const x of is) issues.push(aiName(who[i]) + ': ' + x);
+      if (!fin && v.final) fin = String(v.final).trim();
+    } else ok.push(who[i]);
+  });
+  if (!found.length) return ok.length ? { r, tag: 'ok:' + ok.join('+') } : null;
+  const tag = found.join('+');
   let redo = solver;
-  if ((solver === 'gemini' || size < 2) && store.paidAllowed()) { if (store.has('claude')) redo = 'claude'; else if (store.has('openai')) redo = 'openai'; }
-  if (redo !== 'gemini' && !store.paidAllowed()) redo = store.has('gemini') ? 'gemini' : solver;
+  if (store.paidAllowed()) { if (store.has('claude')) redo = 'claude'; else if (store.has('openai')) redo = 'openai'; }
+  else redo = store.has('gemini') ? 'gemini' : solver;
+  const redoSize = 2;   // Claude Sonnet / ChatGPT Sol; ↻ Try again reaches Opus
   route(id, '✏️ A mistake was found — ' + aiName(redo) + ' is writing it again carefully…');
   let note = '\n\n[A STRICT EXAMINER CHECKED A FIRST DRAFT OF THIS ANSWER AND FOUND POSSIBLE MISTAKES:\n';
   for (const i of issues.slice(0, 8)) note += '- ' + i + '\n';
-  if (String(v.final || '').trim()) note += "The examiner's own final answer: " + String(v.final).trim() + '\n';
+  if (fin) note += "The examiner's own final answer: " + fin + '\n';
   note += 'Check each point yourself (the examiner can also be wrong), then write the complete, correct answer from the start in the usual parts, following the board rules. Do not mention the draft or the examiner.]';
   try {
-    const r2 = await ai.ask(redo, store, Object.assign({}, ctx, { tier: 't3', cap: 12000, effort: saver.effort(3), purpose: 'rewrite after check' }), sys + note, conv, call, onText);
-    return { r: r2, tag: 'fixed:' + who };
+    const sys = teacher(lang, paid(redo) && cheapest().length > 0) + note;
+    const r2 = await ai.ask(redo, store, Object.assign({}, ctx, { tier: 't' + redoSize, cap: 12000, effort: saver.effort(redoSize), purpose: 'rewrite after check' }), sys, conv, call, onText);
+    return { r: r2, tag: 'fixed:' + tag };
   } catch (e) {
     if (e instanceof ai.Cancelled) throw e;
-    let w = r.text + '\n\n> ⚠️ **Check:** ' + aiName(who) + ' found possible mistakes:';
+    let w = r.text + '\n\n> ⚠️ **Check:** ' + names(found) + ' found possible mistakes:';
     for (const i of issues.slice(0, 8)) w += '\n> - ' + i;
     onText(w);
-    return { r: Object.assign({}, r, { text: w }), tag: 'warn:' + who };
+    return { r: Object.assign({}, r, { text: w }), tag: 'warn:' + tag };
   }
 }
 function verdict(reply) {
@@ -225,6 +247,72 @@ async function drawDiagrams(text, question, call, onText, id, steps, ctx) {
   return out;
 }
 
+// ------------------------------------------------------------------ one answer, made by three AIs
+
+/** A short follow-up to an earlier answer ("didn't understand", "why step 3?", the buttons under an answer). */
+function followUp(chat) {
+  const u = lastUser(chat), prev = previousAnswer(chat);
+  return !!(prev && !Chats.imgs(u).length && (u.text || '').trim().length < 140 && prev.level);
+}
+function joinParts(teach, board) {
+  const k = teach.indexOf('===AFTER===');
+  const before = (k < 0 ? teach : teach.slice(0, k)).trim(), after = k < 0 ? '' : teach.slice(k + 11).trim();
+  return (before ? before + '\n\n' : '') + board.trim() + (after ? '\n\n' + after : '');
+}
+
+/**
+ * One problem, each part by the AI that does it cheapest: free Gemini reads the photo, ChatGPT's small model solves
+ * it (the board answer), free Gemini checks the working, Claude Haiku writes the explanation around it, free Gemini
+ * draws the pictures. Throws if ChatGPT cannot solve it; then the usual way answers.
+ */
+async function team(chat, call, id, level, onText, steps, question, verify) {
+  await readPhoto(chat, call, id, steps);
+  const lang = store.get('lang');
+  const conv = contents(chat, true);
+  const sys = teacher(lang, store.has('gemini'));
+  const ctx = { spent: [0], bill: [] };
+  const bs = level === router.HARD ? 1 : 0;   // ChatGPT Terra for hard, Luna for medium
+  route(id, '✍️ ChatGPT is solving it (the board answer)…');
+  let b = await ai.ask('openai', store, Object.assign({}, ctx, { tier: 't' + bs, cap: level === router.HARD ? 9000 : 6000, effort: level === router.HARD ? 'medium' : 'low', purpose: 'solve' }), sys + P.boardOnly, conv, call, onText);
+  let tag = '';
+  if (verify && store.has('gemini')) {
+    route(id, "🔎 Gemini is checking ChatGPT's working against the board rules (free)…");
+    let v = null;
+    try {
+      const c2 = JSON.parse(JSON.stringify(conv));
+      c2.push({ role: 'model', parts: [{ text: b.text }] });
+      c2.push({ role: 'user', parts: [{ text: 'Check the answer above as the strict examiner described. JSON only.' }] });
+      v = verdict((await ai.ask('gemini', store, Object.assign({}, ctx, { purpose: 'check' }), P.verify, c2, call)).text);
+    } catch (e) { if (e instanceof ai.Cancelled) throw e; }
+    const issues = v && Array.isArray(v.issues) ? v.issues : [];
+    if (v && String(v.severity).toLowerCase() === 'major' && issues.length) {
+      route(id, '✏️ Gemini found a mistake — ChatGPT is writing the board answer again carefully…');
+      let note = '\n\n[A STRICT EXAMINER CHECKED A FIRST DRAFT OF THIS ANSWER AND FOUND POSSIBLE MISTAKES:\n';
+      for (const i of issues.slice(0, 8)) note += '- ' + i + '\n';
+      if (v.final) note += "The examiner's own final answer: " + String(v.final).trim() + '\n';
+      note += 'Check each point yourself (the examiner can also be wrong), then write the complete, correct answer from the start in the usual parts, following the board rules. Do not mention the draft or the examiner.]';
+      b = await ai.ask('openai', store, Object.assign({}, ctx, { tier: 't' + (bs + 1), cap: 9000, effort: 'medium', purpose: 'fix board answer' }), sys + P.boardOnly + note, conv, call, onText);
+      tag = 'fixed:gemini';
+    } else if (v) tag = 'ok:gemini';
+  }
+  route(id, '🧑‍🏫 Claude is writing the explanation around it…');
+  let text = b.text, teachModel = '';
+  try {
+    const t = await ai.ask('claude', store, Object.assign({}, ctx, { tier: 't0', cap: 5000, purpose: 'teach' }), sys + P.teachAround + b.text, conv, call, (so) => onText(joinParts(so, b.text)));
+    text = joinParts(t.text, b.text);
+    teachModel = t.model;
+  } catch (e) {
+    if (e instanceof ai.Cancelled) throw e;
+    steps.push('Claude could not write the explanation (' + ai.friendly('claude', e) + ')');
+  }
+  text = await drawDiagrams(text, question, call, onText, id, steps, ctx);
+  const reply = { role: 'model', text, ai: 'team', model: b.model + (teachModel ? '+' + teachModel : ''), level: levelName(level),
+    cost: Math.round(ctx.spent[0] * 1e7) / 1e7, inr: store.inr(), bill: ctx.bill };
+  if (tag) reply.checked = tag;
+  if (steps.length) reply.steps = steps;
+  return reply;
+}
+
 function finish(chat, reply, call) {
   if (reply && Object.keys(reply).length) { reply.time = Date.now(); chat.messages.push(reply); }
   chat.time = Date.now();
@@ -253,6 +341,10 @@ async function answer(chat) {
     toast("Today's paid limit is used up — the free Gemini key is answering.");
     order = ['gemini'];
   }
+  // a follow-up to a three-AI answer: Claude Haiku explains again (cheap, and a good teacher)
+  const prevA = previousAnswer(chat);
+  const cheapFollow = !boost && followUp(chat) && prevA && prevA.ai === 'team';
+  if (cheapFollow && store.has('claude') && store.paidAllowed()) order = ['claude'].concat(order.filter((a) => a !== 'claude'));
   js('App.onStart(' + q(id) + ')');
   if (order.length) route(id, (level === router.EASY ? 'Easy doubt' : level === router.HARD ? 'Hard problem' : 'Problem') + ' → ' + aiName(order[0]) + ' is solving it…');
   let partial = '', lastPush = 0, reply = {};
@@ -264,26 +356,36 @@ async function answer(chat) {
   const notes = [];
   try {
     const steps = [];
-    if (order.length && paid(order[0])) await readPhoto(chat, call, id, steps);
+    const split = level !== router.EASY && !boost && !followUp(chat) && store.get('ai') === 'auto' && store.has('claude') && store.has('openai') && store.paidAllowed();
+    if (split) {
+      try {
+        reply = await team(chat, call, id, level, onText, steps, (u.text || '') + '\n' + (u.read || ''), verify);
+      } catch (e) {
+        if (e instanceof ai.Cancelled) throw e;
+        notes.push('ChatGPT could not solve it (' + ai.friendly('openai', e) + '), so it was answered the usual way.');
+        reply = {}; partial = ''; steps.length = 0;
+      }
+    }
+    if (order.length && paid(order[0]) && !Object.keys(reply).length) await readPhoto(chat, call, id, steps);
     let question = u.text || '';
     if (u.read) question += '\n' + u.read;
-    for (let i = 0; i < order.length; i++) {
+    for (let i = 0; i < order.length && !Object.keys(reply).length; i++) {
       const who = order[i];
       const share = paid(who) && cheapest().length > 0;
       const conv = contents(chat, paid(who));
       const sys = teacher(store.get('lang'), share);
       if (i > 0 || steps.length) route(id, aiName(who) + ' is solving it…');
-      const ctx = { tier: 't' + size, cap: level === router.EASY ? 4000 : level === router.HARD ? 10000 : 7000, effort: saver.effort(size),
+      const ctx = { tier: 't' + (cheapFollow ? 0 : size), cap: level === router.EASY ? 4000 : level === router.HARD ? 10000 : 7000, effort: saver.effort(size),
         purpose: levelName(level) + (boost ? ' (try again)' : ''), spent: [0], bill: [] };
       try {
         let r = await ai.ask(who, store, ctx, sys, conv, call, onText);
         if (r.text.includes('got cut off')) r = await ai.ask(who, store, Object.assign({}, ctx, { cap: 16000 }), sys, conv, call, onText);
         let checked = '';
         if (verify && r.text.length >= 200 && r.text.includes('Board answer')) {
-          const dc = await doubleCheck(who, size, sys, conv, r, call, onText, id, ctx);
+          const dc = await doubleCheck(who, level, store.get('lang'), conv, r, call, onText, id, ctx);
           if (dc) { r = dc.r; checked = dc.tag; }
         }
-        if (share) r = Object.assign({}, r, { text: await drawDiagrams(r.text, question, call, onText, id, steps, ctx) });
+        if (paid(r.ai) && cheapest().length) r = Object.assign({}, r, { text: await drawDiagrams(r.text, question, call, onText, id, steps, ctx) });
         reply = { role: 'model', text: r.text, model: r.model, ai: r.ai, level: levelName(level) };
         reply.cost = Math.round(ctx.spent[0] * 1e7) / 1e7;
         reply.inr = store.inr();

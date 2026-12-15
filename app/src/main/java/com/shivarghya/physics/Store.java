@@ -9,6 +9,9 @@ final class Store {
 
     Store(Context c) {
         p = c.getApplicationContext().getSharedPreferences("physics", Context.MODE_PRIVATE);
+        if (!p.getBoolean("lowcost1", false)) {   // the lowest-cost plan: Gemini solves, Claude and ChatGPT check
+            p.edit().remove("easy").remove("medium").remove("hard").putBoolean("lowcost1", true).apply();
+        }
     }
 
     String key() { return p.getString("key", "").trim(); }
@@ -111,8 +114,8 @@ final class Store {
             case "omodel": return "smart";
             case "cmodel": return "sonnet";
             case "easy": return p.getString("easy", "gemini");
-            case "medium": return p.getString("medium", "claude");
-            case "hard": return p.getString("hard", "claude");
+            case "medium": return p.getString("medium", "gemini");
+            case "hard": return p.getString("hard", "gemini");
             case "verify": return p.getString("verify", "on");
             case "vlang": return p.getString("vlang", "auto");
             case "budget": return p.getString("budget", "0.25");
