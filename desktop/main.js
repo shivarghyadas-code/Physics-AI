@@ -38,7 +38,7 @@ const q = (s) => JSON.stringify(s == null ? '' : String(s));
 const toast = (m) => js('App.toast(' + q(m) + ')');
 const route = (id, t) => js('App.onRoute(' + q(id) + ',' + q(t) + ')');
 
-function teacher(lang, share) { return P.system[SUBJECT + '|' + (lang === 'bn' ? 'bn' : 'en') + '|' + (share ? 1 : 0)]; }
+function teacher(lang, share) { return P.system[SUBJECT + '|' + (lang === 'bn' ? 'bn' : 'en') + '|' + (share ? 1 : 0)] + (P.exam[store.get('exam')] || ''); }
 
 // ------------------------------------------------------------------ photos
 
@@ -381,7 +381,7 @@ async function answer(chat) {
         let r = await ai.ask(who, store, ctx, sys, conv, call, onText);
         if (r.text.includes('got cut off')) r = await ai.ask(who, store, Object.assign({}, ctx, { cap: 16000 }), sys, conv, call, onText);
         let checked = '';
-        if (verify && r.text.length >= 200 && r.text.includes('Board answer')) {
+        if (verify && r.text.length >= 200 && /Board answer|Exam answer/.test(r.text)) {
           const dc = await doubleCheck(who, level, store.get('lang'), conv, r, call, onText, id, ctx);
           if (dc) { r = dc.r; checked = dc.tag; }
         }
@@ -418,7 +418,7 @@ async function answer(chat) {
 const bridge = {
   init() {
     const st = {};
-    for (const n of ['lang', 'theme', 'size', 'ai', 'easy', 'medium', 'hard', 'verify', 'vlang', 'budget']) st[n] = store.get(n);
+    for (const n of ['lang', 'theme', 'size', 'ai', 'easy', 'medium', 'hard', 'verify', 'vlang', 'budget', 'exam']) st[n] = store.get(n);
     return JSON.stringify({ inr: store.inr(), hasKey: store.ready(), hasGemini: store.has('gemini'), hasClaude: store.has('claude'), hasOpenai: store.has('openai'), settings: st });
   },
   usageInfo() { return store.usage(); },

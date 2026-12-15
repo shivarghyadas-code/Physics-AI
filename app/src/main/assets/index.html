@@ -51,6 +51,7 @@
   <footer id="composer">
     <div id="modes">
       <button id="lvBtn" class="lv-chip" aria-label="How hard is the question">🎯 Auto</button>
+      <button id="examBtn" class="lv-chip exam-chip" aria-label="Which exam">📘 Board</button>
     </div>
     <div id="attach" hidden>
       <img id="attachImg" alt="">
@@ -96,6 +97,24 @@
     <button class="row-btn lv-opt" data-lv="medium">🟡 Medium <span class="small" data-sub="medium"></span></button>
     <button class="row-btn lv-opt" data-lv="hard">🔴 Hard <span class="small" data-sub="hard"></span></button>
     <p class="small">Used for your next question only, then it goes back to "Let the app decide".</p>
+  </div>
+</div>
+
+<!-- Which exam the answers are written for -->
+<div id="examSheet" class="sheet-wrap" hidden>
+  <div class="scrim" data-close></div>
+  <div class="sheet">
+    <b>Which exam are you preparing this for?</b>
+    <button class="row-btn exam-opt" data-exam="board">📘 WBCHSE Board <span class="small">Class 11–12 board exam (default)</span></button>
+    <button class="row-btn exam-opt" data-exam="jeemain">🎯 JEE Main <span class="small">MCQ and numerical value</span></button>
+    <button class="row-btn exam-opt" data-exam="jeeadv">🏆 JEE Advanced <span class="small">one or more correct, paragraph, integer</span></button>
+    <button class="row-btn exam-opt" data-exam="wbjee">🎯 WBJEE <span class="small">MCQ with negative marking</span></button>
+    <button class="row-btn exam-opt" data-exam="neet">🩺 NEET <span class="small">MCQ</span></button>
+    <button class="row-btn exam-opt" data-exam="bsc">🎓 BSc <span class="small">university exam</span></button>
+    <button class="row-btn exam-opt" data-exam="btech">🎓 BTech <span class="small">university / engineering exam</span></button>
+    <button class="row-btn exam-opt" data-exam="msc">🎓 MSc <span class="small">university exam</span></button>
+    <button class="row-btn exam-opt" data-exam="other">📝 Other competitive exam <span class="small">olympiad, CUET, IAT, NEST…: name it in your question</span></button>
+    <p class="small">The teacher writes every answer the way this exam gives full marks. It stays until you change it.</p>
   </div>
 </div>
 

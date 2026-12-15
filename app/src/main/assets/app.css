@@ -427,3 +427,8 @@ html.dark .bk-card { background: #171a33; color: #9fa8ff; border-color: #7c86ff;
 .bill ul { margin: 2px 0; padding-left: 18px; }
 .bill li span { color: var(--muted); }
 .bill p { margin: 4px 0 2px; color: var(--muted); }
+
+/* Which exam */
+#modes { gap: 8px; }
+.lv-chip.exam-chip.set { border-style: solid; font-weight: 600; }
+.exam-opt.on, .lv-opt.on { outline: 2px solid var(--brand); }

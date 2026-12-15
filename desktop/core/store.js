@@ -77,13 +77,13 @@ class Store {
       if (name === 'omodel') return ['lite', 'fast', 'smart', 'best'][n];
     }
     const d = { lang: 'en', theme: 'light', size: 'm', ai: 'auto', omodel: 'smart', cmodel: 'sonnet', easy: 'gemini',
-      medium: 'gemini', hard: 'gemini', verify: 'on', vlang: 'auto', budget: '0.25' };
+      medium: 'gemini', hard: 'gemini', verify: 'on', vlang: 'auto', budget: '0.25', exam: 'board' };
     if (name === 'ai') { const v = this.p.ai; return ['claude', 'openai', 'gemini'].includes(v) ? v : 'auto'; }
     if (name === 'omodel' || name === 'cmodel') return d[name];
     return this.p['s_' + name] || d[name] || '';
   }
   set(name, value) {
-    if (!/^(lang|theme|size|ai|easy|medium|hard|verify|vlang|budget)$/.test(name) || !/^[a-z0-9.]{1,8}$/.test(value || '')) return;
+    if (!/^(lang|theme|size|ai|easy|medium|hard|verify|vlang|budget|exam)$/.test(name) || !/^[a-z0-9.]{1,8}$/.test(value || '')) return;
     if (name === 'ai') this.p.ai = value; else this.p['s_' + name] = value;
     this.save();
   }

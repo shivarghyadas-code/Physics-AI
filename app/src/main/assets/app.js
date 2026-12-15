@@ -9,7 +9,7 @@
 
   const S = {
     chatId: '', msgs: [], attached: false, busy: false, nextLv: '',
-    settings: { lang: 'en', theme: 'light', size: 'm', ai: 'auto', easy: 'gemini', medium: 'gemini', hard: 'gemini', verify: 'on', vlang: 'auto', budget: '0.25' },
+    settings: { lang: 'en', theme: 'light', size: 'm', ai: 'auto', easy: 'gemini', medium: 'gemini', hard: 'gemini', verify: 'on', vlang: 'auto', budget: '0.25', exam: 'board' },
     hasKey: false, keys: { claude: false, openai: false, gemini: false },
     liveEl: null, liveText: '', raf: 0, inr: 93
   };
@@ -68,7 +68,7 @@
   /** Board answer in a box; the 🧠 "why" lines shown as notes that are not to be written in the exam. */
   function decorate(card) {
     card.querySelectorAll('h3').forEach((h) => {
-      if (!/Board answer/i.test(h.textContent)) return;
+      if (!/Board answer|Exam answer/i.test(h.textContent)) return;
       const box = document.createElement('div'); box.className = 'board-box';
       h.parentNode.insertBefore(box, h);
       box.appendChild(h);
@@ -115,6 +115,16 @@
     $('#lvSheet').hidden = false;
   }
 
+  // ------------------------------------------------------------------ which exam
+  const EXAMS = { board: '📘 Board', jeemain: '🎯 JEE Main', jeeadv: '🏆 JEE Adv', wbjee: '🎯 WBJEE', neet: '🩺 NEET',
+    bsc: '🎓 BSc', btech: '🎓 BTech', msc: '🎓 MSc', other: '📝 Other exam' };
+  function showExam() {
+    const e = EXAMS[S.settings.exam] ? S.settings.exam : 'board';
+    $('#examBtn').textContent = EXAMS[e];
+    $('#examBtn').classList.toggle('set', e !== 'board');
+    $$('#examSheet .exam-opt').forEach((b) => b.classList.toggle('on', b.dataset.exam === e));
+  }
+
   // ------------------------------------------------------------------ voice
   const V = { on: false, t0: 0, timer: 0, levels: [] };
   function voiceUi(state, text) {
@@ -153,7 +163,8 @@
     r.classList.toggle('dark', S.settings.theme === 'dark');
     r.classList.remove('fs-s', 'fs-m', 'fs-l'); r.classList.add('fs-' + (S.settings.size || 'm'));
     const n = keyCount();
-    $('#levelLabel').textContent = 'Doubt solver · ' + (S.settings.ai === 'auto' ? (n >= 2 ? 'Auto · ' + n + ' AIs' : n === 1 ? NAMES[aiFor('medium')] : 'Auto') : NAMES[S.settings.ai])
+    const ex = S.settings.exam && S.settings.exam !== 'board' && EXAMS[S.settings.exam] ? EXAMS[S.settings.exam].replace(/^\S+\s/, '') : '';
+    $('#levelLabel').textContent = ex ? 'Doubt solver · ' + ex + (S.settings.lang === 'bn' ? ' · বাংলা' : '') : 'Doubt solver · ' + (S.settings.ai === 'auto' ? (n >= 2 ? 'Auto · ' + n + ' AIs' : n === 1 ? NAMES[aiFor('medium')] : 'Auto') : NAMES[S.settings.ai])
       + (S.settings.lang === 'bn' ? ' · বাংলা' : '');
     $('#routeRow').hidden = S.settings.ai !== 'auto' || n < 2;
     $$('#routeRow .seg.mini button').forEach((b) => b.classList.toggle('nokey', !S.keys[b.dataset.v]));
@@ -406,6 +417,7 @@
     back() {
       if (!$('#voiceSheet').hidden) { call('voiceCancel'); voiceUi('off'); return true; }
       if (!$('#lvSheet').hidden) { $('#lvSheet').hidden = true; return true; }
+      if (!$('#examSheet').hidden) { $('#examSheet').hidden = true; return true; }
       if (!$('#settings').hidden) { closeSettings(); return true; }
       if (!$('#drawer').hidden) { $('#drawer').hidden = true; return true; }
       if (!$('#photoSheet').hidden) { $('#photoSheet').hidden = true; return true; }
@@ -481,6 +493,17 @@
     $('#vDone').onclick = () => call('voiceStop');
     $('#input').addEventListener('input', autoGrow);
     $('#lvBtn').onclick = openLvSheet;
+    $('#examBtn').onclick = () => { showExam(); $('#examSheet').hidden = false; };
+    $$('#examSheet .exam-opt').forEach((b) => {
+      b.onclick = () => {
+        S.settings.exam = b.dataset.exam;
+        call('setSetting', 'exam', b.dataset.exam);
+        $('#examSheet').hidden = true;
+        showExam(); applyLook();
+        toast('Answers will now be written for ' + b.textContent.replace(/\s+/g, ' ').split(' ').slice(0, 3).join(' ').replace(/^[^A-Za-z]+/, '') + '.');
+      };
+    });
+    showExam();
     $$('#lvSheet .lv-opt').forEach((b) => { b.onclick = () => { setNextLv(b.dataset.lv); $('#lvSheet').hidden = true; }; });
     $$('.starter').forEach((b) => { b.onclick = () => send(b.dataset.q); });
     $$('[data-close]').forEach((el) => {

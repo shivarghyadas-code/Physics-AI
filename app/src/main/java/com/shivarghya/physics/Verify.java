@@ -73,6 +73,6 @@ final class Verify {
 
     /** Worth checking: a real solved answer, not a one-line reply or a re-explanation. */
     static boolean worth(String text) {
-        return text != null && text.length() >= 200 && text.contains("Board answer");
+        return text != null && text.length() >= 200 && (text.contains("Board answer") || text.contains("Exam answer"));
     }
 }

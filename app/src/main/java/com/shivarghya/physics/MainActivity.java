@@ -471,7 +471,7 @@ public final class MainActivity extends Activity {
         readPhoto(chat, call, id, steps);
         String lang = store.get("lang");
         JSONArray conv = contents(chat, true);
-        String sys = Teacher.system(SUBJECT, lang, store.has("gemini"));
+        String sys = (Teacher.system(SUBJECT, lang, store.has("gemini")) + Teacher.exam(store.get("exam")));
         double[] spent = new double[1];
         JSONArray bill = new JSONArray();
         store.spent.set(spent);
@@ -647,7 +647,7 @@ public final class MainActivity extends Activity {
         store.effort.set(Saver.effort(redoSize));
         store.purpose.set("rewrite after check");
         try {
-            String sys = Teacher.system(SUBJECT, lang, paid(redo) && !cheapest().isEmpty()) + Verify.redoNote(v);
+            String sys = (Teacher.system(SUBJECT, lang, paid(redo) && !cheapest().isEmpty()) + Teacher.exam(store.get("exam"))) + Verify.redoNote(v);
             String[] r2 = ask(redo, sys, conv, call, l);
             return new String[]{r2[0], r2[1], r2[2], "fixed:" + tag};
         } catch (Gemini.Cancelled e) {
@@ -754,7 +754,7 @@ public final class MainActivity extends Activity {
                     // a paid solver: reads Gemini's text of the photo, and leaves the diagrams to the cheapest AI
                     final boolean share = paid(ai) && !cheapest().isEmpty();
                     JSONArray conv = contents(chat, paid(ai));
-                    String sys = Teacher.system(SUBJECT, store.get("lang"), share);
+                    String sys = (Teacher.system(SUBJECT, store.get("lang"), share) + Teacher.exam(store.get("exam")));
                     if (i > 0 || !steps.isEmpty()) route(id, aiName(ai) + " is solving it…");
                     try {
                         String[] r;
@@ -914,7 +914,7 @@ public final class MainActivity extends Activity {
         public String init() {
             try {
                 JSONObject st = new JSONObject();
-                for (String n : new String[]{"lang", "theme", "size", "ai", "easy", "medium", "hard", "verify", "vlang", "budget"}) {
+                for (String n : new String[]{"lang", "theme", "size", "ai", "easy", "medium", "hard", "verify", "vlang", "budget", "exam"}) {
                     st.put(n, store.get(n));
                 }
                 return new JSONObject().put("hasKey", store.ready()).put("hasGemini", store.hasKey()).put("inr", store.inr())

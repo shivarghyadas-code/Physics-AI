@@ -136,7 +136,7 @@ final class Teacher {
 
     /** Split answers: ChatGPT writes only the board answer... */
     static final String BOARD_ONLY = "\n\nTHIS TIME YOU WRITE ONLY ONE PART of the answer: the \"### ✍️ Board answer\" "
-            + "(start with that heading) for the student's newest question — complete, correct, following every BOARD RULE, "
+            + "(or \"### ✍️ Exam answer\" when THE STUDENT'S EXAM says so; start with that heading) for the student's newest question — complete, correct, following every BOARD RULE, "
             + "with the short 🧠 lines and the final \"> **Answer:** …\" line (for a competitive-exam question, the correct "
             + "option(s) or value). It must earn FULL MARKS from a strict examiner. Write nothing before or after it: another "
             + "teacher writes the explanation around it.";
@@ -149,6 +149,45 @@ final class Teacher {
             + "the part that comes AFTER it (### ⚠️ Don't lose marks). Do not write, repeat or change the board answer. "
             + "If you are sure the board answer has a real mistake, say so in one line under Don't lose marks.\n\n"
             + "THE BOARD ANSWER:\n";
+
+    /** The exam the student chose in the app: how the answer must be written to get full marks there. */
+    static String exam(String exam) {
+        String common = "\n\nTHE STUDENT'S EXAM (chosen in the app; it overrides the default level above): ";
+        switch (exam == null ? "" : exam) {
+            case "jeemain":
+                return common + "JEE Main (MCQ with negative marking, and numerical-value questions). Name the answer part "
+                        + "\"### ✍️ Exam answer\" instead of Board answer: the shortest fully reliable method a JEE topper "
+                        + "uses (standard results, symmetry, dimensional checks and shortcuts are welcome; L'Hospital etc. "
+                        + "allowed), every step needed to be sure, then the correct option or value as asked. Under Don't "
+                        + "lose marks: the time-saving trick and the trap behind the wrong options.";
+            case "jeeadv":
+                return common + "JEE Advanced (one or more correct options, paragraph, matching, integer / numerical "
+                        + "answers, deep multi-concept problems). Name the answer part \"### ✍️ Exam answer\": rigorous "
+                        + "reasoning that checks EVERY option for multi-correct questions, the cleanest method, then the "
+                        + "exact answer. Under Don't lose marks: which option is the trap and why.";
+            case "wbjee":
+                return common + "WBJEE (West Bengal Joint Entrance: MCQ, some with more than one correct option, negative "
+                        + "marking). Name the answer part \"### ✍️ Exam answer\": a quick, reliable method, then the "
+                        + "correct option(s). Under Don't lose marks: when to skip a guess because of negative marking.";
+            case "neet":
+                return common + "NEET (MCQ with negative marking, NCERT-based). Name the answer part \"### ✍️ Exam "
+                        + "answer\": NCERT facts and the fastest method, then the correct option. Point out the NCERT line "
+                        + "the question is built on when there is one.";
+            case "bsc": case "btech": case "msc":
+                String lv = "bsc".equals(exam) ? "BSc (Honours)" : "btech".equals(exam) ? "BTech / engineering" : "MSc";
+                return common + lv + " university examination. Teach at that level with full rigour and standard "
+                        + "university notation (theorems by name, complete proofs and derivations, assumptions stated). "
+                        + "Name the answer part \"### ✍️ Exam answer\": a university answer-script answer that gets full "
+                        + "marks — statement, figure if needed, complete working or proof, result, and a remark on validity. "
+                        + "NCERT-only limits do not apply.";
+            case "other":
+                return common + "another competitive exam (for example an olympiad, CUET, IAT or NEST; the student may "
+                        + "name it in the question). Name the answer part \"### ✍️ Exam answer\" and write it the way "
+                        + "that exam rewards: exact, complete reasoning and the final answer in its format.";
+            default:
+                return "";
+        }
+    }
 
     private static String rules(String subject) {
         if ("math".equals(subject)) {
