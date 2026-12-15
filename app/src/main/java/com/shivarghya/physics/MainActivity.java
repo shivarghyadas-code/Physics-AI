@@ -551,8 +551,16 @@ public final class MainActivity extends Activity {
      * Claude Haiku for a medium problem, Claude Haiku AND ChatGPT Luna at the same time for a hard one. A paid AI
      * solved it: free Gemini checks.
      */
+    private boolean beast() { return "beast".equals(store.get("exam")); }
+
     private List<String> checkers(String solver, int level) {
         List<String> o = new ArrayList<>();
+        if (beast()) {   // Beast mode: every other AI checks, free Gemini and a strong paid model, at the same time
+            for (String a : new String[]{"gemini", "openai", "claude"}) {
+                if (!a.equals(solver) && store.has(a) && ("gemini".equals(a) || store.paidAllowed())) o.add(a);
+            }
+            return o;
+        }
         if ("gemini".equals(solver)) {
             if (store.paidAllowed()) for (String a : new String[]{"claude", "openai"}) if (store.has(a)) o.add(a);
             if (level != Router.HARD && o.size() > 1) o = o.subList(0, 1);
@@ -572,7 +580,7 @@ public final class MainActivity extends Activity {
     /** One checker's verdict, in its own thread; its cost is added to the answer's bill. */
     private JSONObject checkOne(String who, String solver, JSONArray conv, String answer, Gemini.Call call,
                                 double[] spentInto, JSONArray billInto) {
-        store.tier.set("gemini".equals(solver) ? "t0" : "t1");   // Claude Haiku / ChatGPT Luna: a check costs paise
+        store.tier.set(beast() ? "t2" : "gemini".equals(solver) ? "t0" : "t1");   // Claude Haiku / ChatGPT Luna: a check costs paise (Beast: Sonnet / Sol)
         store.cap.set(2500);
         store.effort.set("low");
         store.purpose.set("check");
@@ -635,7 +643,7 @@ public final class MainActivity extends Activity {
         if (v == null) return ok.isEmpty() ? null : new String[]{r[0], r[1], r[2], "ok:" + String.join("+", ok)};
         String tag = String.join("+", found);
         String redo = ai;
-        int redoSize = 2;   // a real mistake: Claude Sonnet / ChatGPT Sol writes it again (↻ Try again reaches Opus)
+        int redoSize = beast() ? 3 : 2;   // a real mistake: Claude Sonnet / ChatGPT Sol writes it again (Beast and ↻ Try again: Opus)
         if (store.paidAllowed()) {
             if (store.has("claude")) redo = "claude"; else if (store.has("openai")) redo = "openai";
         } else {
@@ -672,11 +680,16 @@ public final class MainActivity extends Activity {
         final Gemini.Call call = new Gemini.Call();
         current = call;
         final JSONObject u = lastUser(chat);
-        final int level = levelOf(chat);
+        final boolean beastMode = beast();
+        final int level = beastMode ? Router.HARD : levelOf(chat);
         final int boost = u.optInt("boost");
-        final int size = Math.min(3, (level == Router.EASY ? 0 : level == Router.MEDIUM ? 2 : 3) + boost);
+        final int size = beastMode ? 3 : Math.min(3, (level == Router.EASY ? 0 : level == Router.MEDIUM ? 2 : 3) + boost);
         final boolean verify = "on".equals(store.get("verify")) && level != Router.EASY;
         List<String> order0 = store.order(level);
+        if (beastMode) {   // Beast mode: the strongest model solves (Claude Opus, else ChatGPT Astra), Gemini only if neither works
+            order0 = new ArrayList<>();
+            for (String a : new String[]{"claude", "openai", "gemini"}) if (store.has(a)) order0.add(a);
+        }
         if (boost > 0) {   // Try again: a paid AI first, if there is one
             List<String> o = new ArrayList<>();
             for (String a : new String[]{"claude", "openai"}) if (order0.contains(a)) o.add(a);
@@ -732,7 +745,7 @@ public final class MainActivity extends Activity {
                         js("App.onDelta(" + q(id) + "," + q(soFar) + ")");
                     }
                 };
-                boolean split = level != Router.EASY && boost == 0 && !followUp(chat) && "auto".equals(store.get("ai"))
+                boolean split = !beastMode && level != Router.EASY && boost == 0 && !followUp(chat) && "auto".equals(store.get("ai"))
                         && store.has("claude") && store.has("openai") && store.paidAllowed();
                 if (split) {
                     try {
@@ -746,14 +759,14 @@ public final class MainActivity extends Activity {
                         steps.clear();
                     }
                 }
-                if (!order.isEmpty() && paid(order.get(0)) && reply.length() == 0) readPhoto(chat, call, id, steps);
+                if (!beastMode && !order.isEmpty() && paid(order.get(0)) && reply.length() == 0) readPhoto(chat, call, id, steps);
                 String question = lastUser(chat).optString("text");
                 if (!lastUser(chat).optString("read").isEmpty()) question += "\n" + lastUser(chat).optString("read");
                 for (int i = 0; i < order.size() && reply.length() == 0; i++) {
                     String ai = order.get(i);
                     // a paid solver: reads Gemini's text of the photo, and leaves the diagrams to the cheapest AI
                     final boolean share = paid(ai) && !cheapest().isEmpty();
-                    JSONArray conv = contents(chat, paid(ai));
+                    JSONArray conv = contents(chat, paid(ai) && !beastMode);   // Beast mode: the solver sees the photo itself
                     String sys = (Teacher.system(SUBJECT, store.get("lang"), share) + Teacher.exam(store.get("exam")));
                     if (i > 0 || !steps.isEmpty()) route(id, aiName(ai) + " is solving it…");
                     try {
@@ -765,7 +778,7 @@ public final class MainActivity extends Activity {
                         store.bill.set(new JSONArray());
                         try {
                             store.tier.set("t" + (cheapFollow ? 0 : size));
-                            store.cap.set(level == Router.EASY ? 4000 : level == Router.HARD ? 10000 : 7000);
+                            store.cap.set(beastMode ? 16000 : level == Router.EASY ? 4000 : level == Router.HARD ? 10000 : 7000);
                             store.effort.set(Saver.effort(size));
                             store.purpose.set(levelName(level) + (boost > 0 ? " (try again)" : ""));
                             r = ask(ai, sys, conv, call, l);

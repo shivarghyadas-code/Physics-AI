@@ -155,7 +155,9 @@ async function readPhoto(chat, call, id, steps) {
  * Claude Haiku for a medium problem, Claude Haiku AND ChatGPT Luna at the same time for a hard one. A paid AI
  * solved it: free Gemini checks.
  */
+const beast = () => store.get('exam') === 'beast';
 function checkers(solver, level) {
+  if (beast()) return ['gemini', 'openai', 'claude'].filter((a) => a !== solver && store.has(a) && (a === 'gemini' || store.paidAllowed()));
   if (solver === 'gemini') {
     const o = store.paidAllowed() ? ['claude', 'openai'].filter((a) => store.has(a)) : [];
     return level === router.HARD ? o : o.slice(0, 1);
@@ -173,7 +175,7 @@ async function doubleCheck(solver, level, lang, conv, r, call, onText, id, ctx) 
   const conv2 = JSON.parse(JSON.stringify(conv));
   conv2.push({ role: 'model', parts: [{ text: r.text }] });
   conv2.push({ role: 'user', parts: [{ text: 'Check the answer above as the strict examiner described. JSON only.' }] });
-  const vs = await Promise.all(who.map((w) => ai.ask(w, store, Object.assign({}, ctx, { tier: solver === 'gemini' ? 't0' : 't1', cap: 2500, effort: 'low', purpose: 'check' }), P.verify, conv2, call)
+  const vs = await Promise.all(who.map((w) => ai.ask(w, store, Object.assign({}, ctx, { tier: beast() ? 't2' : solver === 'gemini' ? 't0' : 't1', cap: 2500, effort: 'low', purpose: 'check' }), P.verify, conv2, call)
     .then((x) => verdict(x.text)).catch(() => null)));
   if (call.cancelled) throw new ai.Cancelled();
   const found = [], ok = [], issues = [];
@@ -192,7 +194,7 @@ async function doubleCheck(solver, level, lang, conv, r, call, onText, id, ctx) 
   let redo = solver;
   if (store.paidAllowed()) { if (store.has('claude')) redo = 'claude'; else if (store.has('openai')) redo = 'openai'; }
   else redo = store.has('gemini') ? 'gemini' : solver;
-  const redoSize = 2;   // Claude Sonnet / ChatGPT Sol; ↻ Try again reaches Opus
+  const redoSize = beast() ? 3 : 2;   // Claude Sonnet / ChatGPT Sol; Beast and ↻ Try again: Opus
   route(id, '✏️ A mistake was found — ' + aiName(redo) + ' is writing it again carefully…');
   let note = '\n\n[A STRICT EXAMINER CHECKED A FIRST DRAFT OF THIS ANSWER AND FOUND POSSIBLE MISTAKES:\n';
   for (const i of issues.slice(0, 8)) note += '- ' + i + '\n';
@@ -327,11 +329,13 @@ async function answer(chat) {
   const call = ai.newCall();
   current = call;
   const u = lastUser(chat);
-  const level = levelOf(chat);
+  const beastMode = beast();
+  const level = beastMode ? router.HARD : levelOf(chat);
   const boost = u.boost || 0;
-  const size = Math.min(3, (level === router.EASY ? 0 : level === router.MEDIUM ? 2 : 3) + boost);
+  const size = beastMode ? 3 : Math.min(3, (level === router.EASY ? 0 : level === router.MEDIUM ? 2 : 3) + boost);
   const verify = store.get('verify') === 'on' && level !== router.EASY;
   let order = store.order(level);
+  if (beastMode) order = ['claude', 'openai', 'gemini'].filter((a) => store.has(a));   // Beast: the strongest model solves
   if (boost > 0) order = ['claude', 'openai'].filter((a) => order.includes(a)).concat(order.filter((a) => !paid(a)));
   if (!store.paidAllowed()) {
     if (!store.has('gemini')) {
@@ -356,7 +360,7 @@ async function answer(chat) {
   const notes = [];
   try {
     const steps = [];
-    const split = level !== router.EASY && !boost && !followUp(chat) && store.get('ai') === 'auto' && store.has('claude') && store.has('openai') && store.paidAllowed();
+    const split = !beastMode && level !== router.EASY && !boost && !followUp(chat) && store.get('ai') === 'auto' && store.has('claude') && store.has('openai') && store.paidAllowed();
     if (split) {
       try {
         reply = await team(chat, call, id, level, onText, steps, (u.text || '') + '\n' + (u.read || ''), verify);
@@ -366,22 +370,22 @@ async function answer(chat) {
         reply = {}; partial = ''; steps.length = 0;
       }
     }
-    if (order.length && paid(order[0]) && !Object.keys(reply).length) await readPhoto(chat, call, id, steps);
+    if (!beastMode && order.length && paid(order[0]) && !Object.keys(reply).length) await readPhoto(chat, call, id, steps);
     let question = u.text || '';
     if (u.read) question += '\n' + u.read;
     for (let i = 0; i < order.length && !Object.keys(reply).length; i++) {
       const who = order[i];
       const share = paid(who) && cheapest().length > 0;
-      const conv = contents(chat, paid(who));
+      const conv = contents(chat, paid(who) && !beastMode);
       const sys = teacher(store.get('lang'), share);
       if (i > 0 || steps.length) route(id, aiName(who) + ' is solving it…');
-      const ctx = { tier: 't' + (cheapFollow ? 0 : size), cap: level === router.EASY ? 4000 : level === router.HARD ? 10000 : 7000, effort: saver.effort(size),
+      const ctx = { tier: 't' + (cheapFollow ? 0 : size), cap: beastMode ? 16000 : level === router.EASY ? 4000 : level === router.HARD ? 10000 : 7000, effort: saver.effort(size),
         purpose: levelName(level) + (boost ? ' (try again)' : ''), spent: [0], bill: [] };
       try {
         let r = await ai.ask(who, store, ctx, sys, conv, call, onText);
         if (r.text.includes('got cut off')) r = await ai.ask(who, store, Object.assign({}, ctx, { cap: 16000 }), sys, conv, call, onText);
         let checked = '';
-        if (verify && r.text.length >= 200 && /Board answer|Exam answer/.test(r.text)) {
+        if (verify && r.text.length >= 200 && /Board answer|Exam answer|Full solution/.test(r.text)) {
           const dc = await doubleCheck(who, level, store.get('lang'), conv, r, call, onText, id, ctx);
           if (dc) { r = dc.r; checked = dc.tag; }
         }

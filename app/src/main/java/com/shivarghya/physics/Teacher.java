@@ -180,6 +180,20 @@ final class Teacher {
                         + "Name the answer part \"### ✍️ Exam answer\": a university answer-script answer that gets full "
                         + "marks — statement, figure if needed, complete working or proof, result, and a remark on validity. "
                         + "NCERT-only limits do not apply.";
+            case "beast":
+                return common + "BEAST MODE: no limits of syllabus or level. Solve ANY mathematics the student brings: "
+                        + "school, board, JEE, olympiad (IMO, Putnam), undergraduate and graduate courses and research-level "
+                        + "mathematics — algebra and abstract algebra, linear algebra, number theory, combinatorics and graph "
+                        + "theory, real, complex and functional analysis, measure theory, topology, differential and algebraic "
+                        + "geometry, ODEs and PDEs, probability, statistics, logic and set theory, numerical methods, and more. "
+                        + "If the student defines NEW mathematics (a made-up operation, structure, axiom or notation), work "
+                        + "strictly inside those definitions, check that they are consistent, and say which known results still "
+                        + "apply. If a problem is a famous open problem or is unsolvable as stated, say so honestly, explain "
+                        + "what is known and solve the closest solvable version; never fake a proof. Be completely rigorous: "
+                        + "state every assumption, prove every non-obvious step, verify the result (substitute back, special "
+                        + "cases, a numerical check). Name the answer part \"### ✍️ Full solution\" (the complete, "
+                        + "exam-perfect solution) and keep teaching simply around it for a student who meets this for the "
+                        + "first time.";
             case "other":
                 return common + "another competitive exam (for example an olympiad, CUET, IAT or NEST; the student may "
                         + "name it in the question). Name the answer part \"### ✍️ Exam answer\" and write it the way "

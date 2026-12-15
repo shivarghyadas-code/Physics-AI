@@ -68,7 +68,7 @@
   /** Board answer in a box; the 🧠 "why" lines shown as notes that are not to be written in the exam. */
   function decorate(card) {
     card.querySelectorAll('h3').forEach((h) => {
-      if (!/Board answer|Exam answer/i.test(h.textContent)) return;
+      if (!/Board answer|Exam answer|Full solution/i.test(h.textContent)) return;
       const box = document.createElement('div'); box.className = 'board-box';
       h.parentNode.insertBefore(box, h);
       box.appendChild(h);
@@ -117,7 +117,7 @@
 
   // ------------------------------------------------------------------ which exam
   const EXAMS = { board: '📘 Board', jeemain: '🎯 JEE Main', jeeadv: '🏆 JEE Adv', wbjee: '🎯 WBJEE', neet: '🩺 NEET',
-    bsc: '🎓 BSc', btech: '🎓 BTech', msc: '🎓 MSc', other: '📝 Other exam' };
+    bsc: '🎓 BSc', btech: '🎓 BTech', msc: '🎓 MSc', other: '📝 Other exam', beast: '🦁 Beast mode' };
   function showExam() {
     const e = EXAMS[S.settings.exam] ? S.settings.exam : 'board';
     $('#examBtn').textContent = EXAMS[e];
@@ -500,7 +500,8 @@
         call('setSetting', 'exam', b.dataset.exam);
         $('#examSheet').hidden = true;
         showExam(); applyLook();
-        toast('Answers will now be written for ' + b.textContent.replace(/\s+/g, ' ').split(' ').slice(0, 3).join(' ').replace(/^[^A-Za-z]+/, '') + '.');
+        if (b.dataset.exam === 'beast') toast('🦁 Beast mode: any mathematics, solved by Claude Opus and cross-checked by ChatGPT and Gemini. About ₹6–15 per question.');
+        else toast('Answers will now be written for ' + b.textContent.replace(/\s+/g, ' ').split(' ').slice(0, 3).join(' ').replace(/^[^A-Za-z]+/, '') + '.');
       };
     });
     showExam();
