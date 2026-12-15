@@ -724,6 +724,14 @@ public final class MainActivity extends Activity {
             StringBuilder notes = new StringBuilder();
             try {
                 final List<String> steps = new ArrayList<>();
+                Gemini.Listener l = soFar -> {
+                    partial[0] = soFar;
+                    long now = System.currentTimeMillis();
+                    if (now - lastPush[0] > 90) {
+                        lastPush[0] = now;
+                        js("App.onDelta(" + q(id) + "," + q(soFar) + ")");
+                    }
+                };
                 boolean split = level != Router.EASY && boost == 0 && !followUp(chat) && "auto".equals(store.get("ai"))
                         && store.has("claude") && store.has("openai") && store.paidAllowed();
                 if (split) {
@@ -741,14 +749,6 @@ public final class MainActivity extends Activity {
                 if (!order.isEmpty() && paid(order.get(0)) && reply.length() == 0) readPhoto(chat, call, id, steps);
                 String question = lastUser(chat).optString("text");
                 if (!lastUser(chat).optString("read").isEmpty()) question += "\n" + lastUser(chat).optString("read");
-                Gemini.Listener l = soFar -> {
-                    partial[0] = soFar;
-                    long now = System.currentTimeMillis();
-                    if (now - lastPush[0] > 90) {
-                        lastPush[0] = now;
-                        js("App.onDelta(" + q(id) + "," + q(soFar) + ")");
-                    }
-                };
                 for (int i = 0; i < order.size() && reply.length() == 0; i++) {
                     String ai = order.get(i);
                     // a paid solver: reads Gemini's text of the photo, and leaves the diagrams to the cheapest AI
